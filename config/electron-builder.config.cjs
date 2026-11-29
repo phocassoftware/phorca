@@ -198,6 +198,8 @@ const commonExtraResources = [
 const debElectronRuntimeDependencies = [
   'libgtk-3-0',
   'libnotify4',
+  'dbus-bin | dbus',
+  'libglib2.0-bin',
   'libnss3',
   'libxss1',
   'libxtst6',
@@ -212,6 +214,7 @@ const debElectronRuntimeDependencies = [
 const rpmElectronRuntimeDependencies = [
   'gtk3',
   'libnotify',
+  '/usr/bin/dbus-send',
   'nss',
   'libXScrnSaver',
   '(libXtst or libXtst6)',
@@ -360,7 +363,6 @@ module.exports = {
     'out/main/copilot/**',
     'out/main/cursor/**',
     'out/main/droid/**',
-    'out/main/gemini/**',
     'out/main/gitlab/projects/project-ref-parser.js',
     'out/main/grok/**',
     'out/main/hermes/**',
@@ -381,6 +383,7 @@ module.exports = {
     'out/main/startup/network-compatibility/http1-compatibility-marker.js',
     // `orca agent hooks` gives main hook code an app environment in the CLI process.
     'out/main/backend/node-service-environment.js',
+    'out/main/mcp-servers/agent-files/mcp-connect-bridge.js',
     'out/main/daemon-entry.js',
     'out/main/session-scanner-service-entry.js',
     'out/main/wsl-transcript-fs-process-entry.js',
@@ -565,10 +568,16 @@ module.exports = {
     assertPackagedWebClient(resourcesDir)
     assertPackagedServeSelectionEntry(resourcesDir)
     finalizePackagedRipgrep(resourcesDir)
-    for (const filename of readdirSync(resourcesDir)) {
-      if (!filename.startsWith('agent-browser-')) {
-        continue
-      }
+    const agentBrowserDrivers = readdirSync(resourcesDir).filter((filename) =>
+      filename.startsWith('agent-browser-')
+    )
+    // Each driver now comes from its own optional package, which a host-only install skips.
+    if (agentBrowserDrivers.length === 0) {
+      throw new Error(
+        `No agent-browser driver in ${resourcesDir}; install with --cpu/--os for the target`
+      )
+    }
+    for (const filename of agentBrowserDrivers) {
       // Upstream executable bits vary (notably darwin-x64); restore them so packaged execFile works.
       chmodSync(join(resourcesDir, filename), 0o755)
       // The orcad template hashes this exact file next, so app signing must not rewrite it later.
@@ -607,6 +616,11 @@ module.exports = {
       await signMacStandaloneHelper(
         join(resourcesDir, '..', 'MacOS', 'orca-process-footprint'),
         'orca-process-footprint',
+        context.packager
+      )
+      await signMacStandaloneHelper(
+        join(resourcesDir, '..', 'MacOS', 'orca-socket-owner'),
+        'orca-socket-owner',
         context.packager
       )
       await signMacStandaloneHelper(
@@ -649,7 +663,7 @@ module.exports = {
         to: 'bin/orca-agent-hook.exe'
       },
       {
-        from: 'node_modules/agent-browser/bin/agent-browser-win32-x64.exe',
+        from: 'node_modules/@agent-browser/cli-win32-x64-msvc/bin/agent-browser.exe',
         to: 'agent-browser-win32-x64.exe'
       },
       {
@@ -715,7 +729,7 @@ module.exports = {
         to: 'bin/orca'
       },
       {
-        from: 'node_modules/agent-browser/bin/agent-browser-darwin-${arch}',
+        from: 'node_modules/@agent-browser/cli-darwin-${arch}/bin/agent-browser',
         to: 'agent-browser-darwin-${arch}'
       },
       {
@@ -737,6 +751,10 @@ module.exports = {
       {
         from: 'native/process-footprint-macos/.build/release/orca-process-footprint',
         to: 'MacOS/orca-process-footprint'
+      },
+      {
+        from: 'native/socket-owner-macos/.build/release/orca-socket-owner',
+        to: 'MacOS/orca-socket-owner'
       },
       // Nested executables belong in Contents/MacOS, where afterPack signs them before the app.
       {
@@ -792,7 +810,7 @@ module.exports = {
         to: 'bin/orca-ide'
       },
       {
-        from: 'node_modules/agent-browser/bin/agent-browser-linux-${arch}',
+        from: 'node_modules/@agent-browser/cli-linux-${arch}-gnu/bin/agent-browser',
         to: 'agent-browser-linux-${arch}'
       },
       {

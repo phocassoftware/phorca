@@ -4,13 +4,33 @@ import { withUpdaterSpan } from '../../observability/instrumentation'
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   AUTO_UPDATE_RETRY_INTERVAL_MS,
-  MAX_AUTO_UPDATE_RETRY_INTERVAL_MS
+  isPendingTeamRestart,
+  MAX_AUTO_UPDATE_RETRY_INTERVAL_MS,
+  TEAM_POLICY_CHECK_RETRY_MS
 } from './updater-state'
 import { UpdaterCheckFailure } from './updater-check-failure'
 import { getDelayedUpdateWakeDelayMs } from '../releases/updater-release-delay'
+import { requiredMinimumVersion, type TeamUpdatePolicy } from '../releases/updater-release-policy'
 
 export abstract class UpdaterScheduling extends UpdaterCheckFailure {
-  protected suppressDesktopUpdates = false
+  protected timeSinceLastUpdateCheck(): number {
+    const lastCheck = this._getLastUpdateCheckAt?.() ?? null
+    return lastCheck === null ? Number.POSITIVE_INFINITY : Date.now() - lastCheck
+  }
+
+  protected scheduleInitialUpdateCheck(policy: TeamUpdatePolicy | undefined): void {
+    const elapsed = this.timeSinceLastUpdateCheck()
+    if (
+      elapsed >= AUTO_UPDATE_CHECK_INTERVAL_MS ||
+      policy?.forceUpdates ||
+      requiredMinimumVersion(policy, app.getVersion())
+    ) {
+      this.runBackgroundUpdateCheck()
+      this.scheduleAutomaticUpdateCheck(AUTO_UPDATE_CHECK_INTERVAL_MS)
+    } else {
+      this.scheduleAutomaticUpdateCheck(AUTO_UPDATE_CHECK_INTERVAL_MS - elapsed)
+    }
+  }
 
   protected getAutomaticRetryInterval(): number {
     return AUTO_UPDATE_RETRY_INTERVAL_MS
@@ -28,6 +48,9 @@ export abstract class UpdaterScheduling extends UpdaterCheckFailure {
         MAX_AUTO_UPDATE_RETRY_INTERVAL_MS
       )
       this.consecutiveAutomaticRetrySchedules += 1
+    }
+    if (this.teamPolicyCheckPending) {
+      effectiveDelayMs = Math.min(effectiveDelayMs, TEAM_POLICY_CHECK_RETRY_MS)
     }
     if (this.autoUpdateCheckTimer) {
       clearTimeout(this.autoUpdateCheckTimer)
@@ -51,26 +74,28 @@ export abstract class UpdaterScheduling extends UpdaterCheckFailure {
     nudgeId: string | null = this.getPersistedPendingUpdateNudgeId()
   ): boolean {
     if (
+      this.suppressDesktopUpdates ||
       this.pendingQuitAndInstallTimer ||
       this.quitAndInstallInProgress ||
       isMacInstallRequested()
     ) {
       return false
     }
-    // Pinned jumps own the feed until settled; background checks must not repoint their download.
     if (
-      this.activeUpdateSource !== 'release' ||
-      this.isPinnedBuildActive ||
       this.localBuildSelectionInProgress ||
-      this.pinnedBuildSelectionInProgress
-    ) {
-      return false
-    }
-    if (
+      this.pinnedBuildSelectionInProgress ||
       this.backgroundCheckLaunchPending ||
       this.currentStatus.state === 'checking' ||
       this.macInstallerStagingVersion !== null ||
-      this.currentStatus.state === 'downloading'
+      this.currentStatus.state === 'downloading' ||
+      (isPendingTeamRestart(this.currentStatus) && !this.teamPolicyCheckPending)
+    ) {
+      return false
+    }
+    // An idle pin owns the feed until it becomes disallowed by an active team policy.
+    if (
+      (this.activeUpdateSource !== 'release' || this.isPinnedBuildActive) &&
+      !this.holdUpdateForTeamPolicy(this.getPendingInstallVersion(), false)
     ) {
       return false
     }
@@ -78,6 +103,7 @@ export abstract class UpdaterScheduling extends UpdaterCheckFailure {
       this.sendStatus({ state: 'not-available' })
       return false
     }
+    this.teamPolicyCheckPending = false
     // Set the campaign before events; persist its ID so the card remains dismissible after relaunch.
     this.activeUpdateNudgeId = nudgeId
     // Track launch before delayed checking events so rapid focus/resume cannot start duplicates.

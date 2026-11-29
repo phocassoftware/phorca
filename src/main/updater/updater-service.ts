@@ -14,10 +14,12 @@ import type { ReleaseBuildListOptions } from './releases/updater-release-build-c
 import { UpdaterSetup, type UpdaterSetupOptions } from './lifecycle/updater-setup'
 import type { UpdateInstallMode } from './lifecycle/updater-state'
 import { openReleasesPage } from '../releases-page'
+import { setDesktopReportUpdateStatus } from '../orca-profiles/cloud-auth/desktop-client-report'
 
 const IS_PHORCA_MANAGED_BUILD = typeof PHORCA_MANAGED_BUILD !== 'undefined' && PHORCA_MANAGED_BUILD
 
 const updater = new UpdaterSetup()
+setDesktopReportUpdateStatus(() => updater.getUpdateStatus())
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
   return updater.resolveUpdateInstallMode(isServeMode)
@@ -82,8 +84,20 @@ export function quitAndInstall(): void {
   }
 }
 
+export function snoozeRequiredUpdate(): Promise<void> {
+  return updater.snoozeRequiredUpdate()
+}
+
 export function isQuittingForUpdate(): boolean {
   return IS_PHORCA_MANAGED_BUILD ? false : updater.isQuittingForUpdate()
+}
+
+export function isNativeUpdateInstallUnderWay(): boolean {
+  return updater.isNativeUpdateInstallUnderWay()
+}
+
+export function applyTeamPolicyBeforeQuit(): void {
+  updater.applyTeamPolicyBeforeQuit()
 }
 
 export async function getLinuxPackageInstallInstructions(): Promise<LinuxPackageInstallInstructions> {

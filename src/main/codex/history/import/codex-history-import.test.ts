@@ -85,6 +85,8 @@ describe('importCodexHistory', () => {
     writeFileSync(imported, 'new\n')
     const sourceTime = new Date('2026-03-01T00:00:00Z')
     utimesSync(imported, sourceTime, sourceTime)
+    // A read-only backup still gives a copy Codex can append to.
+    chmodSync(imported, 0o444)
     writeFileSync(join(importHome, DAY, TAKEN), 'import copy\n')
     writeFileSync(join(storeHome, DAY, TAKEN), 'store copy\n')
     // The store's compressed form wins even over a newer plain form here.
@@ -132,6 +134,23 @@ describe('importCodexHistory', () => {
     expect(readFileSync(join(storeHome, DAY, LATER), 'utf8')).toBe('later\n')
   })
 
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'imports the other years when one year folder cannot be read',
+    async () => {
+      const { importHome, storeHome, run } = setup()
+      writeFileSync(join(importHome, DAY, NEW), 'new\n')
+      const unreadable = join(importHome, 'sessions', '2025')
+      mkdirSync(join(unreadable, '01', '01'), { recursive: true })
+      chmodSync(unreadable, 0o000)
+      try {
+        expect(await run()).toBe(1)
+      } finally {
+        chmodSync(unreadable, 0o755)
+      }
+      expect(readFileSync(join(storeHome, DAY, NEW), 'utf8')).toBe('new\n')
+    }
+  )
+
   it('does not publish a conversation deleted while it was copied', async () => {
     let deleting = true
     // A deletion already under way when its copy starts finishes before the publish.
@@ -157,17 +176,6 @@ describe('importCodexHistory', () => {
     expect(await run()).toBe(0)
     release()
     expect(existsSync(join(storeHome, DAY, LATER))).toBe(false)
-  })
-
-  it('imports the dated conversations when one archived rollout is unreadable', async () => {
-    const { importHome, storeHome, run } = setup()
-    writeFileSync(join(importHome, 'archived_sessions', ARCHIVED), 'archived\n')
-    chmodSync(join(importHome, 'archived_sessions', ARCHIVED), 0o000)
-    writeFileSync(join(importHome, DAY, NEW), 'new\n')
-
-    await run()
-
-    expect(readFileSync(join(storeHome, DAY, NEW), 'utf8')).toBe('new\n')
   })
 
   it('stops importing when the store disk is full', async () => {

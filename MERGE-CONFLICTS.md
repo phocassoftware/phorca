@@ -130,8 +130,8 @@ paths are a starting map, not a fixed allowlist.
 
 - `config/electron-builder.config.cjs`: keep `appId: 'com.phocassoftware.phorca'`
   and the Windows `afterPack` executable-identity writer described below.
-- `src/shared/local-build-compatibility-contract.json` and
-  `src/shared/local-build-compatibility-contract.ts`: keep the same Phorca app ID
+- `src/shared/remote-runtime/orcad-distribution/local-build-compatibility-contract.json` and
+  `src/shared/remote-runtime/orcad-distribution/local-build-compatibility-contract.ts`: keep the same Phorca app ID
   in both representations. Adopt upstream state-schema and daemon-protocol changes
   together with their runtime constants; do not freeze old protocol numbers.
 - Current packaging has `productName: 'Phorca'` and Windows
@@ -142,13 +142,14 @@ paths are a starting map, not a fixed allowlist.
 - Keep upstream artifact names, links, attribution, signing checks, and release
   infrastructure unless a recorded fork contract requires a change. Do not
   globally replace `Orca`, `orca`, or `stablyai`.
+- Keep `config/scripts/orcad-distribution/template/orcad-template-test-fixture.mjs`:
+  both installer workflows in `phocassoftware/phorca-releases` import its
+  `writeOrcadTemplateTestFixture` helper from the pinned Phorca source.
 
 Companion tests:
 `config/scripts/desktop-distribution/runtime-verification/electron-builder-config.test.mjs`,
 `config/scripts/desktop-distribution/channel-policy/electron-builder-mac-channel-config.test.mjs`,
-`config/scripts/desktop-distribution/macos/mac-build-compatibility.test.mjs`,
-`src/shared/local-build-compatibility.test.ts`,
-`src/main/local-builds/local-build-candidate.test.ts`, and
+`config/scripts/desktop-distribution/macos/mac-build-compatibility.test.mjs`, and
 `src/main/local-builds/local-build-compatibility-contract.test.ts`.
 Keep generated metadata and its readers aligned; upstream Orca's app ID must remain
 incompatible with the fork's local-build contract.
@@ -178,7 +179,7 @@ incompatible with the fork's local-build contract.
   its original basename, retain required runtime files, stage atomically, and
   preserve hosts when liveness is `live` or `unverifiable`. These are not reasons
   to restore an older fork implementation over upstream fixes.
-- `src/main/orcad/orcad-browser-provider.ts`: keep installed Windows Phorca
+- `src/main/orcad/browser-providers/orcad-browser-provider.ts`: keep installed Windows Phorca
   candidates before Orca within each of the `LOCALAPPDATA` and `ProgramFiles`
   locations. Retain the Orca fallback and upstream macOS/Linux behavior.
 - `config/scripts/desktop-distribution/runtime-verification/smoke-packaged-cli.mjs`: retain the Windows 60-second timeout
@@ -190,7 +191,7 @@ Companion tests:
 `config/scripts/native-build/windows/build-windows-cli-launcher.test.mjs`,
 `config/scripts/electron-builder-markdown-associations.test.mjs`,
 `src/main/daemon/executable-host/windows/testing/daemon-host-relocation.test.ts`, and
-`src/main/orcad/orcad-browser-provider.test.ts`.
+`src/main/orcad/browser-providers/orcad-browser-provider.test.ts`.
 Keep rebranded-executable coverage even though the Windows executable is named Orca.
 Read and maintain
 [Windows daemon-host relocation](./docs/reference/windows-daemon-host-relocation.md)
@@ -205,7 +206,7 @@ boundary. Do not confuse the historical renamed daemon image with current behavi
   downloads, and installation; expose no upstream release-build list and report
   that the app is not quitting for an update. The user-initiated menu check opens
   the Phorca releases page instead. Keep the unmanaged upstream path intact.
-- `src/shared/release-channel.ts`: retain
+- `src/shared/updater/release-channel.ts`: retain
   `PHORCA_RELEASES_URL = 'https://github.com/phocassoftware/phorca-releases/releases'`.
   This binary-download repository is distinct from both the fork's source
   repository and the upstream release source.
