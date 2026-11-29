@@ -22,6 +22,7 @@ import { requiresTeamRelease } from '../releases/updater-release-policy'
 export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight {
   protected isRequiredTeamUpdate(version: string): boolean {
     return (
+      !this.suppressDesktopUpdates &&
       requiresTeamRelease(this.getTeamUpdatePolicy?.(), app.getVersion(), version) &&
       this.allowsCurrentTeamUpdate(version)
     )
@@ -177,7 +178,7 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
           return
         }
 
-        // Deferred Squirrel staging outlives quitAndInstall; keep the server intact until staging succeeds.
+        // Deferred Squirrel staging outlives quitAndInstall; keep sessions intact until it succeeds.
         if (this.isMacStagingDeferredToInstall() && !isMacInstallerReady()) {
           // MacUpdater's retained completion listener can install late; report timeout without abandoning the live handoff.
           this.macDeferredStagingTimer = setTimeout(() => {
@@ -185,12 +186,13 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
             recordUpdaterLifecycle(
               'macos_deferred_staging_slow',
               { timeoutMs: MAC_DEFERRED_STAGING_TIMEOUT_MS },
-              { level: 'warn', message: 'Squirrel has not staged the supervised serve update' }
+              { level: 'warn', message: 'Squirrel has not staged the requested update' }
             )
             this.sendInstallFailureStatus({
               state: 'error',
-              message:
-                'macOS has not finished preparing the update. Orca keeps serving and installs it once ready; restart the Orca service if it never does.',
+              message: supervisorOwnsRelaunch
+                ? 'macOS has not finished preparing the update. Orca keeps serving and installs it once ready; restart the Orca service if it never does.'
+                : 'macOS has not finished preparing the update. Orca installs it once ready; restart Orca if it never does.',
               ...(pendingVersion ? { version: pendingVersion } : {}),
               retryable: false
             })
@@ -256,7 +258,9 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
   protected isMacStagingDeferredToInstall(): boolean {
     return (
       process.platform === 'darwin' &&
-      (this.macTeamDownloadDeferred || this.updateInstallMode === 'supervised-headless-serve')
+      (this.suppressDesktopUpdates ||
+        this.macTeamDownloadDeferred ||
+        this.updateInstallMode === 'supervised-headless-serve')
     )
   }
 

@@ -13,7 +13,7 @@ function readAppDirArg(argv) {
     return explicit.slice('--app-dir='.length)
   }
   if (process.platform === 'darwin') {
-    return 'dist/mac-arm64/Orca.app'
+    return 'dist/mac-arm64/Phorca.app'
   }
   if (process.platform === 'win32') {
     return 'dist/win-unpacked'
@@ -40,15 +40,25 @@ try {
   await cp(appDir, copiedAppDir, { recursive: true, verbatimSymlinks: true })
   const cliPath = getPackagedCliPath(copiedAppDir)
   const env = { ...process.env, NODE_PATH: '' }
+  const commandTimeoutMs = process.platform === 'win32' ? 60_000 : 30_000
   delete env.ORCA_CLI_CWD
   const run = (args) =>
     execFileAsync(cliPath, args, {
       env,
       killSignal: 'SIGKILL',
       maxBuffer: 16 * 1024 * 1024,
-      timeout: 30_000
+      timeout: commandTimeoutMs
     })
 
+  const commands = [
+    run(['--help']),
+    run(['skills', 'list', '--json']),
+    run(['skills', 'get', 'orca-cli']),
+    run(['skills', 'get', 'orca-computer-use']),
+    run(['skills', 'get', 'computer-use']),
+    run(['skills', 'install', '--skill', 'orca-cli', '--agent', 'codex', '--dry-run', '--json']),
+    run(['skills', 'update', '--skill', 'orca-cli', '--dry-run', '--json'])
+  ]
   const [
     ,
     listResult,
@@ -57,15 +67,11 @@ try {
     computerUseResult,
     installResult,
     updateResult
-  ] = await Promise.all([
-    run(['--help']),
-    run(['skills', 'list', '--json']),
-    run(['skills', 'get', 'orca-cli']),
-    run(['skills', 'get', 'orca-computer-use']),
-    run(['skills', 'get', 'computer-use']),
-    run(['skills', 'install', '--skill', 'orca-cli', '--agent', 'codex', '--dry-run', '--json']),
-    run(['skills', 'update', '--skill', 'orca-cli', '--dry-run', '--json'])
-  ])
+  ] = await Promise.all(commands).catch(async (error) => {
+    // Every probe uses the same copied app; finish them before removing it.
+    await Promise.allSettled(commands)
+    throw error
+  })
   const list = JSON.parse(listResult.stdout)
   assert(list.topics.some((topic) => topic.name === 'orca-cli'))
   assert.match(orcaCliResult.stdout, /name: orca-cli/)
