@@ -30,8 +30,8 @@ describe('packaged local build compatibility contract', () => {
       architecture: 'arm64'
     }
     expect(parseLocalBuildCompatibility(metadata)).toEqual(metadata)
-    expect(() =>
-      parseLocalBuildCompatibility({ ...metadata, appId: 'com.stablyai.orca' })
-    ).toThrow('invalid compatibility metadata')
+    expect(() => parseLocalBuildCompatibility({ ...metadata, appId: 'com.stablyai.orca' })).toThrow(
+      'invalid compatibility metadata'
+    )
   })
 })

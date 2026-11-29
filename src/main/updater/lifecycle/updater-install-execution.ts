@@ -19,6 +19,17 @@ import { prepareThisProcessShipItStaging } from '../mac-install/shipit-leftover-
 import { MAC_DEFERRED_STAGING_TIMEOUT_MS, type UpdateInstallTrigger } from './updater-state'
 import { requiresTeamRelease } from '../releases/updater-release-policy'
 
+function recordPostCommitCleanupFailure(error: unknown): void {
+  recordUpdaterLifecycle(
+    'post_commit_cleanup_failed',
+    { errorType: error instanceof Error ? error.name : typeof error },
+    {
+      level: 'warn',
+      message: 'Update install cleanup failed after commit; install already applied'
+    }
+  )
+}
+
 export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight {
   protected isRequiredTeamUpdate(version: string): boolean {
     return (
@@ -213,14 +224,7 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
     } catch (error) {
       // Past commit the installer is waiting for this process to exit; keep the handoff and watchdog intact.
       if (this.updateInstallCommitted) {
-        recordUpdaterLifecycle(
-          'post_commit_cleanup_failed',
-          { errorType: error instanceof Error ? error.name : typeof error },
-          {
-            level: 'warn',
-            message: 'Update install cleanup failed after commit; install already applied'
-          }
-        )
+        recordPostCommitCleanupFailure(error)
         return
       }
       const quitAndInstallNativeInvokedBeforeReset = this.quitAndInstallNativeInvoked
@@ -287,14 +291,7 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
     try {
       releaseSessionsForInstaller()
     } catch (error) {
-      recordUpdaterLifecycle(
-        'post_commit_cleanup_failed',
-        { errorType: error instanceof Error ? error.name : typeof error },
-        {
-          level: 'warn',
-          message: 'Update install cleanup failed after commit; install already applied'
-        }
-      )
+      recordPostCommitCleanupFailure(error)
     }
   }
 
