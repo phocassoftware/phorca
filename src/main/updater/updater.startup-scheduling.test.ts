@@ -170,7 +170,8 @@ it('keeps managed desktop updates manual without disabling explicit server updat
   expect(service.isQuittingForUpdate()).toBe(false)
   expect(service.isNativeUpdateInstallUnderWay()).toBe(false)
 
-  expect(service.installRemoteServerUpdate('remote-server', { expectedVersion: '1.0.61' })).toEqual({
+  const install = service.installRemoteServerUpdate('remote-server', { expectedVersion: '1.0.61' })
+  expect(install).toEqual({
     accepted: true,
     fromVersion: '1.0.51',
     targetVersion: '1.0.61',

@@ -6,7 +6,11 @@ import {
   NUDGE_POLL_INTERVAL_MS,
   TEAM_POLICY_CHECK_RETRY_MS
 } from '../lifecycle/updater-state'
-import { isTeamUpdatesDisabled, type TeamUpdatePolicy } from '../releases/updater-release-policy'
+import {
+  isTeamUpdatesDisabled,
+  requiredMinimumVersion,
+  type TeamUpdatePolicy
+} from '../releases/updater-release-policy'
 import { UpdaterBuildSelection } from '../releases/updater-build-selection'
 
 export abstract class UpdaterNudge extends UpdaterBuildSelection {
@@ -66,10 +70,7 @@ export abstract class UpdaterNudge extends UpdaterBuildSelection {
     }, NUDGE_POLL_INTERVAL_MS)
   }
 
-  protected armAutomaticUpdateSchedules(options?: {
-    lastUpdateCheckAt?: number | null
-    forceImmediate?: boolean
-  }): void {
+  protected armAutomaticUpdateSchedules(forceImmediate = false): void {
     if (!this.areBackgroundUpdateChecksEnabled()) {
       this.clearAutomaticUpdateTimers()
       return
@@ -80,9 +81,9 @@ export abstract class UpdaterNudge extends UpdaterBuildSelection {
     if (this.autoUpdateCheckTimer) {
       return
     }
-    const lastCheck = options?.lastUpdateCheckAt ?? this._getLastUpdateCheckAt?.() ?? null
+    const lastCheck = this._getLastUpdateCheckAt?.() ?? null
     const msSince = lastCheck === null ? Number.POSITIVE_INFINITY : Date.now() - lastCheck
-    if (msSince >= AUTO_UPDATE_CHECK_INTERVAL_MS || options?.forceImmediate) {
+    if (msSince >= AUTO_UPDATE_CHECK_INTERVAL_MS || forceImmediate) {
       this.runBackgroundUpdateCheck()
       this.scheduleAutomaticUpdateCheck(AUTO_UPDATE_CHECK_INTERVAL_MS)
     } else {
@@ -90,10 +91,10 @@ export abstract class UpdaterNudge extends UpdaterBuildSelection {
     }
   }
 
-  protected startAutomaticUpdateMonitors(options?: {
-    lastUpdateCheckAt?: number | null
-    forceImmediate?: boolean
-  }): void {
+  protected startAutomaticUpdateMonitors(policy: TeamUpdatePolicy | undefined): void {
+    if (this.suppressDesktopUpdates) {
+      return
+    }
     if (this.areBackgroundUpdateChecksEnabled()) {
       void this.checkForUpdateNudge()
     }
@@ -118,7 +119,9 @@ export abstract class UpdaterNudge extends UpdaterBuildSelection {
     }
     powerMonitor.on('resume', checkDailyOnWake)
     app.on('browser-window-focus', checkDailyOnWake)
-    this.armAutomaticUpdateSchedules(options)
+    this.armAutomaticUpdateSchedules(
+      Boolean(policy?.forceUpdates || requiredMinimumVersion(policy, app.getVersion()))
+    )
   }
 
   protected applyTeamPolicyUpdateChange(next: TeamUpdatePolicy | undefined): void {

@@ -5,7 +5,6 @@ import type { AutomaticUpdateMode } from '../../../shared/updater/automatic-upda
 import type { ReleaseBuildListOptions } from '../releases/updater-release-build-cache'
 import {
   managesUpdates,
-  requiredMinimumVersion,
   sameTeamUpdatePolicy,
   type TeamUpdatePolicy
 } from '../releases/updater-release-policy'
@@ -327,15 +326,6 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
         this.userInitiatedCheck = value
       }
     })
-    if (suppressDesktopUpdates) {
-      return
-    }
-
-    this.startAutomaticUpdateMonitors({
-      lastUpdateCheckAt: opts?.getLastUpdateCheckAt?.() ?? null,
-      forceImmediate: Boolean(
-        previousPolicy?.forceUpdates || requiredMinimumVersion(previousPolicy, app.getVersion())
-      )
-    })
+    this.startAutomaticUpdateMonitors(previousPolicy)
   }
 }
