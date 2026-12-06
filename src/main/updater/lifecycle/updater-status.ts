@@ -13,6 +13,9 @@ export abstract class UpdaterStatus extends BaseUpdaterState {
   }
 
   protected getEffectiveAutomaticUpdateMode(): AutomaticUpdateMode {
+    if (this.suppressDesktopUpdates) {
+      return 'off'
+    }
     const team = this.getTeamUpdatePolicy?.()
     const currentVersion = app.getVersion()
     if (isTeamUpdatesDisabled(team, currentVersion)) {

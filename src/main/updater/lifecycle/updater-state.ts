@@ -68,6 +68,7 @@ export abstract class UpdaterState {
   protected onBeforeQuitCleanup: (() => void | Promise<void>) | null = null
   protected onBeforeQuitFailure: PreQuitCleanupFailureMode = 'continue'
   protected autoUpdaterInitialized = false
+  protected suppressDesktopUpdates = false
   // Modifier checks include prereleases but still pin a manifest-probed tag, skipping cancelled RCs.
   protected includePrereleaseActive = false
   protected availableVersion: string | null = null

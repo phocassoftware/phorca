@@ -1,3 +1,5 @@
+Before resolving merge conflicts with upstream Orca, read and follow [MERGE-CONFLICTS.md](./MERGE-CONFLICTS.md).
+
 # Checks
 
 - **Gate**: `pnpm check:changed` runs format, lint, typecheck, the tests that import your changes, and the ratchets your paths select, and prints only failures. Run it once when you are done editing (and again after a rebase or fix), then push. A pass is cached, so don't rerun it "to be sure", and don't also run `pnpm tc`, `pnpm lint`, or the full suite. Never `--no-verify`.
