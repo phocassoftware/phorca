@@ -3,6 +3,7 @@ import { beginMacUpdateDownload } from './mac-install/updater-mac-install'
 import type * as NudgeCampaign from './nudges/nudge-campaign'
 import type * as PrereleaseFeed from './releases/updater-prerelease-feed'
 import type { TeamUpdatePolicy } from './releases/updater-release-policy'
+import * as updaterSlot from './updater-service-slot'
 
 const {
   appMock,
@@ -98,7 +99,7 @@ it('keeps managed desktop updates manual without disabling explicit server updat
   const teamPolicy: TeamUpdatePolicy = { orgIds: ['team'], minimumVersion: '1.0.61' }
   const subscribeToTeamPolicy = vi.fn()
   service.setupAutoUpdater(null, {
-    getAutomaticUpdates: () => true,
+    getAutomaticUpdateMode: () => 'auto',
     getTeamUpdatePolicy: () => teamPolicy,
     onTeamUpdatePolicyChanged: subscribeToTeamPolicy
   })
@@ -122,9 +123,9 @@ it('keeps managed desktop updates manual without disabling explicit server updat
   service.checkForUpdatesFromMenu()
   await expect(service.listAvailableReleaseBuilds('stable')).resolves.toEqual([])
 
-  expect(
-    service.checkForRemoteServerUpdate('remote-server', { targetTag: 'v1.0.61' }).status
-  ).toMatchObject({ state: 'error', messageCode: 'teamUpdatePolicy' })
+  service.checkForRemoteServerUpdate('remote-server', { targetTag: 'v1.0.60' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(service.getUpdateStatus()).toMatchObject({ state: 'not-available', userInitiated: true })
   expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
 
   autoUpdaterMock.checkForUpdates.mockImplementationOnce(async () => {
@@ -145,7 +146,7 @@ it('keeps managed desktop updates manual without disabling explicit server updat
   service.checkForRemoteServerUpdate('remote-server')
   await vi.advanceTimersByTimeAsync(0)
   expect(service.getUpdateStatus()).toMatchObject({ state: 'available', version: '1.0.61' })
-  service.applyAutomaticUpdatesSetting(true)
+  updaterSlot.applyAutomaticUpdatesSetting()
   service.downloadUpdate()
   expect(autoUpdaterMock.downloadUpdate).not.toHaveBeenCalled()
 
@@ -155,7 +156,7 @@ it('keeps managed desktop updates manual without disabling explicit server updat
   })
   expect(autoUpdaterMock.downloadUpdate).toHaveBeenCalledTimes(1)
   autoUpdaterMock.emit('download-progress', { percent: 100 })
-  service.applyTeamPolicyBeforeQuit()
+  updaterSlot.applyTeamPolicyBeforeQuit()
   expect(autoUpdaterMock.autoInstallOnAppQuit).toBe(false)
   const preventDefault = vi.fn()
   appMock.emit('before-quit', { preventDefault })
@@ -169,17 +170,19 @@ it('keeps managed desktop updates manual without disabling explicit server updat
   expect(service.isQuittingForUpdate()).toBe(false)
   expect(service.isNativeUpdateInstallUnderWay()).toBe(false)
 
-  expect(service.installRemoteServerUpdate('remote-server')).toEqual({
+  const install = service.installRemoteServerUpdate('remote-server', { expectedVersion: '1.0.61' })
+  expect(install).toEqual({
     accepted: true,
     fromVersion: '1.0.51',
     targetVersion: '1.0.61',
     runtimeId: 'remote-server'
   })
   await vi.advanceTimersByTimeAsync(1000)
-  expect(autoUpdaterMock.quitAndInstall).toHaveBeenCalledExactlyOnceWith(false, true)
-  expect(service.isNativeUpdateInstallUnderWay()).toBe(false)
+  expect(autoUpdaterMock.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true)
+  expect(updaterSlot.isQuittingForUpdate()).toBe(true)
+  expect(updaterSlot.isNativeUpdateInstallUnderWay()).toBe(false)
   nativeUpdaterMock.emit('update-downloaded')
-  expect(service.isNativeUpdateInstallUnderWay()).toBe(true)
+  expect(updaterSlot.isNativeUpdateInstallUnderWay()).toBe(true)
   expect(openExternalMock).toHaveBeenCalledExactlyOnceWith(
     'https://github.com/phocassoftware/phorca-releases/releases'
   )

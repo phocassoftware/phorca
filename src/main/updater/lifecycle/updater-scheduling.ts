@@ -10,34 +10,15 @@ import {
 } from './updater-state'
 import { UpdaterCheckFailure } from './updater-check-failure'
 import { getDelayedUpdateWakeDelayMs } from '../releases/updater-release-delay'
-import { requiredMinimumVersion, type TeamUpdatePolicy } from '../releases/updater-release-policy'
 
 export abstract class UpdaterScheduling extends UpdaterCheckFailure {
-  protected timeSinceLastUpdateCheck(): number {
-    const lastCheck = this._getLastUpdateCheckAt?.() ?? null
-    return lastCheck === null ? Number.POSITIVE_INFINITY : Date.now() - lastCheck
-  }
-
-  protected scheduleInitialUpdateCheck(policy: TeamUpdatePolicy | undefined): void {
-    const elapsed = this.timeSinceLastUpdateCheck()
-    if (
-      elapsed >= AUTO_UPDATE_CHECK_INTERVAL_MS ||
-      policy?.forceUpdates ||
-      requiredMinimumVersion(policy, app.getVersion())
-    ) {
-      this.runBackgroundUpdateCheck()
-      this.scheduleAutomaticUpdateCheck(AUTO_UPDATE_CHECK_INTERVAL_MS)
-    } else {
-      this.scheduleAutomaticUpdateCheck(AUTO_UPDATE_CHECK_INTERVAL_MS - elapsed)
-    }
-  }
-
   protected getAutomaticRetryInterval(): number {
     return AUTO_UPDATE_RETRY_INTERVAL_MS
   }
 
   protected scheduleAutomaticUpdateCheck(delayMs: number): void {
-    if (this.suppressDesktopUpdates) {
+    if (!this.areBackgroundUpdateChecksEnabled()) {
+      this.clearAutomaticUpdateTimers()
       return
     }
     let effectiveDelayMs = delayMs
@@ -73,8 +54,10 @@ export abstract class UpdaterScheduling extends UpdaterCheckFailure {
   protected runBackgroundUpdateCheck(
     nudgeId: string | null = this.getPersistedPendingUpdateNudgeId()
   ): boolean {
+    if (!this.areBackgroundUpdateChecksEnabled()) {
+      return false
+    }
     if (
-      this.suppressDesktopUpdates ||
       this.pendingQuitAndInstallTimer ||
       this.quitAndInstallInProgress ||
       isMacInstallRequested()

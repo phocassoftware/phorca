@@ -5,6 +5,7 @@ import type {
   UpdateStatus
 } from '../../shared/updater/update-status-types'
 import type {
+  RemoteServerUpdateInstallOptions,
   RemoteServerUpdateInstallResult,
   RemoteServerUpdaterSnapshot,
   RemoteServerUpdateSupport
@@ -15,11 +16,20 @@ import { UpdaterSetup, type UpdaterSetupOptions } from './lifecycle/updater-setu
 import type { UpdateInstallMode } from './lifecycle/updater-state'
 import { openReleasesPage } from '../releases-page'
 import { setDesktopReportUpdateStatus } from '../orca-profiles/cloud-auth/desktop-client-report'
+import { registerUpdaterService } from './updater-service-slot'
 
 const IS_PHORCA_MANAGED_BUILD = typeof PHORCA_MANAGED_BUILD !== 'undefined' && PHORCA_MANAGED_BUILD
 
 const updater = new UpdaterSetup()
 setDesktopReportUpdateStatus(() => updater.getUpdateStatus())
+registerUpdaterService({
+  getUpdateStatus: () => updater.getUpdateStatus(),
+  // Explicit remote installs still need the main-process quit handoff.
+  isQuittingForUpdate: () => updater.isQuittingForUpdate(),
+  isNativeUpdateInstallUnderWay: () => updater.isNativeUpdateInstallUnderWay(),
+  applyTeamPolicyBeforeQuit: () => updater.applyTeamPolicyBeforeQuit(),
+  applyAutomaticUpdatesSetting
+})
 
 export function resolveUpdateInstallMode(isServeMode: boolean): UpdateInstallMode {
   return updater.resolveUpdateInstallMode(isServeMode)
@@ -48,8 +58,11 @@ export function downloadRemoteServerUpdate(runtimeId: string): RemoteServerUpdat
   return updater.downloadRemoteServerUpdate(runtimeId)
 }
 
-export function installRemoteServerUpdate(runtimeId: string): RemoteServerUpdateInstallResult {
-  return updater.installRemoteServerUpdate(runtimeId)
+export function installRemoteServerUpdate(
+  runtimeId: string,
+  options?: RemoteServerUpdateInstallOptions
+): RemoteServerUpdateInstallResult {
+  return updater.installRemoteServerUpdate(runtimeId, options)
 }
 
 export function checkForUpdates(): void {
@@ -66,10 +79,8 @@ export function checkForUpdatesFromMenu(options?: UpdateCheckOptions): void {
   updater.checkForUpdatesFromMenu(options)
 }
 
-export function applyAutomaticUpdatesSetting(enabled: boolean | undefined): void {
-  if (!IS_PHORCA_MANAGED_BUILD && enabled === true) {
-    updater.applyAutomaticUpdatesSetting()
-  }
+export function applyAutomaticUpdatesSetting(): void {
+  updater.applyAutomaticUpdatesSetting()
 }
 
 export function downloadUpdate(): void {
@@ -80,7 +91,7 @@ export function downloadUpdate(): void {
 
 export function quitAndInstall(): void {
   if (!IS_PHORCA_MANAGED_BUILD) {
-    updater.quitAndInstall()
+    updater.quitAndInstall('manual')
   }
 }
 

@@ -4,12 +4,7 @@ import { expect, it, vi } from 'vitest'
 const require = createRequire(import.meta.url)
 const configPath = require.resolve('../../../electron-builder.config.cjs')
 
-const MAC_CHANNEL_FLAGS = [
-  'ORCA_MAC_HOURLY',
-  'ORCA_MAC_DAILY',
-  'ORCA_MAC_ADHOC',
-  'ORCA_MAC_RELEASE'
-]
+const MAC_CHANNEL_FLAGS = ['ORCA_MAC_HOURLY', 'ORCA_MAC_ADHOC', 'ORCA_MAC_RELEASE']
 
 it.each(['local', ...MAC_CHANNEL_FLAGS])('uses the Phorca bundle ID for %s', (channel) => {
   try {
