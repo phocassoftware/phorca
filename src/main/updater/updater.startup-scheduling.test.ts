@@ -70,6 +70,8 @@ vi.mock('./lifecycle/serve-supervisor-install-park', () => ({
   releaseServeSupervisorPark: async () => {}
 }))
 vi.mock('./lifecycle/updater-installer-session-release', () => ({
+  freezeWindowListForInstaller: vi.fn(),
+  resumeWindowListAfterInstallerAbort: vi.fn(),
   releaseSessionsForInstaller: () => 0
 }))
 vi.mock('./update-install-exit-watchdog', () => ({

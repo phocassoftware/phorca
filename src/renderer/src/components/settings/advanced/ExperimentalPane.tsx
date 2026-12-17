@@ -15,10 +15,9 @@ import { NumberField } from '../form-controls/SettingsFormControls'
 import { useTranslate } from '@/i18n/use-translate'
 import { AgentDashboardExperimentalSetting } from '../../dashboard/settings/AgentDashboardExperimentalSetting'
 import { EphemeralVmsExperimentalSetting } from '../virtual-machines/recipes/EphemeralVmsExperimentalSetting'
+import { BunAotRuntimeExperimentalSetting } from './BunAotRuntimeExperimentalSetting'
 import { AppRailExperimentalSetting } from '../../app-rail/AppRailExperimentalSetting'
 import { ActivityCenterExperimentalSetting } from '../../activity/settings/ActivityCenterExperimentalSetting'
-import { WslHostsExperimentalSetting } from '../wsl/hosts/WslHostsExperimentalSetting'
-import { wslHostsAvailable } from '../../../runtime/hosts/wsl/use-wsl-hosts-enabled'
 import {
   MAX_AGENT_HIBERNATION_IDLE_MS,
   MIN_AGENT_HIBERNATION_IDLE_MS,
@@ -48,9 +47,6 @@ export function ExperimentalPane({
   const showAgentDashboard =
     optInOnlyExperimentRows.agentDashboard &&
     matchesSettingsSearch(searchQuery, [getExperimentalSearchEntry().agentDashboard])
-  const showTerminalAttention =
-    optInOnlyExperimentRows.terminalAttention &&
-    matchesSettingsSearch(searchQuery, [getExperimentalSearchEntry().terminalAttention])
   const showAgentHibernation = matchesSettingsSearch(searchQuery, [
     getExperimentalSearchEntry().agentHibernation
   ])
@@ -69,7 +65,7 @@ export function ExperimentalPane({
   )
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <SettingsGroup>
         {showAgentDashboard ? (
           <AgentDashboardExperimentalSetting settings={settings} updateSettings={updateSettings} />
@@ -102,44 +98,6 @@ export function ExperimentalPane({
                 onCheckedChange={(checked) => {
                   updateSettings({ experimentalPet: checked })
                 }}
-              />
-            </div>
-          </SearchableSetting>
-        ) : null}
-
-        {showTerminalAttention ? (
-          <SearchableSetting
-            title={t('auto.components.settings.ExperimentalPane.ec897e8d89', 'Terminal attention')}
-            description={t(
-              'auto.components.settings.ExperimentalPane.88b7613afb',
-              'Persistent pane highlight for terminal bell and agent-completion events.'
-            )}
-            keywords={getExperimentalSearchEntry().terminalAttention.keywords}
-            className="space-y-3 py-3"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0 shrink space-y-0.5">
-                <Label>
-                  {t('auto.components.settings.ExperimentalPane.ec897e8d89', 'Terminal attention')}
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    'auto.components.settings.ExperimentalPane.a20d5ea365',
-                    'Keeps a pane-level highlight visible after terminal bell or agent-completion events until you interact with that pane. Experimental while we tune the signal.'
-                  )}
-                </p>
-              </div>
-              <Switch
-                aria-label={t(
-                  'auto.components.settings.ExperimentalPane.ec897e8d89',
-                  'Terminal attention'
-                )}
-                checked={settings.experimentalTerminalAttention}
-                onCheckedChange={(checked) =>
-                  updateSettings({
-                    experimentalTerminalAttention: checked
-                  })
-                }
               />
             </div>
           </SearchableSetting>
@@ -253,9 +211,10 @@ export function ExperimentalPane({
                   'auto.components.settings.ExperimentalPane.sharedCodexServers.toggleLabel',
                   'Toggle shared Codex servers'
                 )}
-                onCheckedChange={() =>
+                onCheckedChange={(checked) =>
                   updateSettings({
-                    experimentalSharedCodexServers: !sharedCodexServersEnabled
+                    experimentalSharedCodexServers: checked,
+                    experimentalSharedCodexServersUserSet: true
                   })
                 }
               />
@@ -273,9 +232,7 @@ export function ExperimentalPane({
 
         <EphemeralVmsExperimentalSetting settings={settings} updateSettings={updateSettings} />
 
-        {wslHostsAvailable() ? (
-          <WslHostsExperimentalSetting settings={settings} updateSettings={updateSettings} />
-        ) : null}
+        <BunAotRuntimeExperimentalSetting settings={settings} updateSettings={updateSettings} />
       </SettingsGroup>
 
       {hiddenExperimentalUnlocked ? <HiddenExperimentalGroup /> : null}

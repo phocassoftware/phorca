@@ -1,6 +1,8 @@
 import type { BrowserWindow } from 'electron'
 import type {
+  InstallReadiness,
   LinuxPackageInstallInstructions,
+  QuitAndInstallAdmission,
   UpdateCheckOptions,
   UpdateStatus
 } from '../../shared/updater/update-status-types'
@@ -89,10 +91,18 @@ export function downloadUpdate(): void {
   }
 }
 
-export function quitAndInstall(): void {
-  if (!IS_PHORCA_MANAGED_BUILD) {
-    updater.quitAndInstall('manual')
+export function quitAndInstall(): QuitAndInstallAdmission {
+  if (IS_PHORCA_MANAGED_BUILD) {
+    return { accepted: false, reason: 'unsupported-install' }
   }
+  return updater.quitAndInstall('manual')
+}
+
+export function getInstallReadiness(expectedVersion?: string): InstallReadiness {
+  if (IS_PHORCA_MANAGED_BUILD) {
+    return { ok: false, reason: 'unsupported-install' }
+  }
+  return updater.getInstallReadiness(expectedVersion)
 }
 
 export function snoozeRequiredUpdate(): Promise<void> {

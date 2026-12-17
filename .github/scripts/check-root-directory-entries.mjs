@@ -21,6 +21,7 @@ function readRootEntries(sha) {
 // These reviewed additions stay listed until the base tree carries them.
 const REVIEWED_ROOT_ENTRIES = new Map([
   ['.claude', 'tree'],
+  ['.coderabbit.yaml', 'blob'],
   ['.mcp.json', 'blob'],
   ['cloud', 'tree'],
   ['opencode.json', 'blob'],
