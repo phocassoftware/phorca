@@ -5,12 +5,28 @@ highest stable desktop release (`vX.Y.Z`) from `stablyai/orca` published at
 least 72 hours earlier. Drafts, prereleases and mobile versions are excluded.
 GitHub may delay scheduled runs.
 
-The workflow maintains one open PR into Phorca's default branch (`main`), using
-`codex/AI-101-orca-release-sync`. Review and merge it yourself. It brings in
-Orca source changes, preserving Phorca customizations through a normal merge.
-It keeps `.github/workflows/` exactly as they are in Phorca's default branch;
-review Orca's workflow updates manually. The generated PR links to those files.
-The workflow does not run AI or treat Codex and Claude differently.
+The workflow maintains one draft PR into Phorca's default branch (`main`) on
+`codex/AI-101-orca-release-sync`. It starts from Phorca and continues from the
+pending branch, including manual fixes. Maintainers review and merge the PR.
+
+## How a release is merged
+
+[`config/orca-upstream.json`](../config/orca-upstream.json) records the last
+integrated desktop tag and its full commit SHA. The action verifies the tag
+against Orca and checks that the commit is in Phorca's history. A missing or
+incorrect record needs manual investigation before the sync can proceed.
+
+Orca releases can diverge. A change made only for an earlier release can look
+like a Phorca customization if Git picks an older shared ancestor. The sync
+uses the recorded release as the explicit base for `git merge-tree`, then
+records the new release in the same commit. Its first parent is the previous
+Phorca tip and its second parent is the new Orca commit.
+
+## Reviewing a draft
+
+Marking the PR **ready for review** pauses scheduled updates. Convert it back to
+a draft to resume. Manual runs can still update it. The action runs no AI and
+applies the same policy to Codex and Claude.
 
 ## Single-workflow policy
 
@@ -45,7 +61,7 @@ remaining gaps; they do not imply that automatic PR checks ran.
 Run the sync regressions locally before changing the update mechanism:
 
 ```sh
-pnpm test config/scripts/sync-orca-release.test.mjs config/scripts/sync-orca-release-api.test.mjs
+ORCA_BACKGROUND_LAUNCH=1 pnpm test config/scripts/sync-orca-release.test.mjs config/scripts/sync-orca-release-api.test.mjs --maxWorkers=2
 ```
 
 ## Enable it
@@ -104,11 +120,13 @@ conflicts still require manual resolution on the update branch.
   still be refreshed on an existing PR. Releases already in Phorca need no new PR.
   Always select Phorca's default branch in **Use workflow from**; other branches
   and tags are rejected. The release is chosen with the separate `tag` input.
-- Closing an unmerged sync PR pauses updates until a manual run reopens it.
-- Resolve conflicts and push fixes on the PR branch. Fixes outside the retired
-  test paths survive subsequent updates. If a later update conflicts, the
-  workflow reports failure and preserves the remote branch. Resolve it manually
-  and retry.
+- Closing an unmerged sync PR pauses scheduled updates until a manual run
+  reopens it. If its entire head commit landed through another PR, the next
+  release can start a fresh draft automatically.
+- A source conflict stops the run before a push or PR edit, even on the first
+  sync. The job summary lists both releases, the Phorca commit, affected paths
+  and reproduction commands. Follow [MERGE-CONFLICTS.md](../MERGE-CONFLICTS.md)
+  and rerun with the same tag after pushing the resolution.
 - Reviewed workflow changes on the pending PR pause further sync updates until
   that PR is merged, so a scheduled run cannot overwrite its CI fixes.
 - Review and apply workflow edits separately to Phorca's default branch. The
@@ -124,8 +142,8 @@ conflicts still require manual resolution on the update branch.
   created. Closing an unmerged PR still pauses scheduled updates; a manual run
   can resume it without waiting for an eligible release.
 
-The first PR can show merge conflicts with Phorca. Review them and run relevant
-local checks before merging. Organization-required reviews still apply.
+Review the draft and run relevant local checks before merging. If `main` has
+advanced, check that it still merges cleanly. Required reviews still apply.
 Updates use force-with-lease so a concurrent human push cannot be overwritten.
 No automatic merge is performed.
 If pushing an update succeeds but updating its PR details fails, rerun the

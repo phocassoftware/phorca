@@ -37,52 +37,45 @@ See [.github/ORCA_SYNC.md](./.github/ORCA_SYNC.md) for the automated sync proced
    - `origin` is `phocassoftware/phorca`; `upstream` is `stablyai/orca`.
    - Fetch Phorca's default branch and record its immutable commit as
      `<PHORCA_WORKFLOW_SOURCE>`; the current default branch is `main`.
-   - Record the fork branch's pre-merge commit as `<PHORCA_BEFORE>`. For a first
-     sync branch created from Orca, use `<PHORCA_WORKFLOW_SOURCE>` instead: the
-     update branch does not yet include Phorca's customizations.
-   - Use the exact Orca tag/commit selected for the update as `<ORCA_TARGET>`.
-     Scheduled syncs choose a stable desktop release at least 72 hours old.
-     Manual overrides can bypass the wait, not the stable-release requirement.
-     Do not substitute today's `upstream/main` for a selected release.
-3. Before starting a new merge, inventory the fork against the shared ancestor:
+   - Use the job summary's Phorca source as `<PHORCA_BEFORE>`. For a new draft
+     this is the recorded default branch tip. Otherwise it is the pending sync
+     branch tip. Stop and reassess if the branch has advanced.
+   - Read `git show <PHORCA_BEFORE>:config/orca-upstream.json`. Verify the
+     previous tag resolves to the recorded commit `<BASE>` and that
+     `git merge-base --is-ancestor <BASE> <PHORCA_BEFORE>` succeeds.
+   - Use the exact stable desktop tag and commit `<ORCA_TARGET>` in the job
+     summary. Fetch both tags using the command in the summary and verify the
+     commits. Never substitute upstream main.
+
+3. Inventory Phorca's changes and the incoming release separately. The releases
+   may have diverged, so use the recorded release as the base for both diffs.
 
    ```text
-   git merge-base <PHORCA_BEFORE> <ORCA_TARGET>
    git diff --name-status <BASE> <PHORCA_BEFORE> -- . ':(exclude).github/workflows/**'
    git diff <BASE> <PHORCA_BEFORE> -- <path>
+   git diff <BASE> <ORCA_TARGET> -- <path>
    ```
 
-   Replace `<BASE>` with the first command's result. A direct comparison with a
-   newer upstream tip also includes upstream work not yet merged; do not mistake
-   that for fork customization. Fetch only the relevant branch/tag, not every ref.
+4. Continue any active merge without replacing staged work. For a new merge use
+   a clean, disposable checkout of `codex/AI-101-orca-release-sync` at
+   `<PHORCA_BEFORE>`. Create it there if the first sync stopped before opening
+   a draft. Run the job summary's `git merge-tree` command. Exit code 1 means a
+   conflict. Record the first output line as `<TREE>` and inspect every reported
+   path. Stop on any other error.
 
-4. Stay on the existing update branch and preserve its commits. If a merge is
-   already in progress, continue resolving it. Otherwise, choose the merge target
-   according to the branch's ancestry:
+   ```text
+   git merge --no-commit --no-ff -s ours <ORCA_TARGET>
+   git restore --source=<TREE> --staged --worktree -- .
+   ```
 
-   - **First sync PR, created from Orca:** the `preserveBranch === false` path in
-     `config/scripts/sync-orca-release.mjs` starts at the selected Orca release
-     and restores Phorca's workflows. It has not incorporated Phorca's source
-     changes. Merge the recorded Phorca default-branch commit into this branch:
-
-     ```text
-     git merge --no-commit --no-ff <PHORCA_WORKFLOW_SOURCE>
-     ```
-
-     This exposes the conflicts with Phorca. Merging `<ORCA_TARGET>` here would
-     report already up to date because the branch already contains that release.
-
-   - **Update branch already based on Phorca:** merge the selected Orca release
-     into the branch:
-
-     ```text
-     git merge --no-commit --no-ff <ORCA_TARGET>
-     ```
-
-   In either case, resolve source conflicts by combining upstream changes with the
-   contracts below, then follow steps 5–7 to restore workflows before committing.
-   Use explicit refs, not an assumed meaning of `ours` or `theirs`. Do not keep an
-   entire old source file just because it contains one fork change.
+   The first command sets up the two parents. Confirm `MERGE_HEAD` is the target
+   before restoring the computed tree. The tree already stages conflict markers
+   as file content, so `git status` alone cannot identify unresolved paths.
+   Review each conflict against the three commits, including delete/modify and
+   binary conflicts. Keep the smallest changes that preserve the contracts below.
+   Update `config/orca-upstream.json` with the target `tag` and full `commit`.
+   Keep all exact paths from the default branch's
+   `config/phorca-retired-tests.json` deleted.
 
 5. Replace the entire workflow tree from the recorded Phorca commit. Remove the
    tracked directory first so delete/modify conflicts cannot block restoration:
@@ -111,12 +104,12 @@ See [.github/ORCA_SYNC.md](./.github/ORCA_SYNC.md) for the automated sync proced
 
    All must pass; the first must print no paths. Inspect untracked files too.
 
-7. Commit the resolved merge and push fixes to the existing update branch,
-   preserving reviewer commits; do not force-push over them. Report the selected
-   Orca commit, retained overrides, checks actually run, and any unavailable
-   platform evidence. Leave final PR review and merging to a maintainer, who must
-   require passing CI on the final resolved revision and use **Create a merge
-   commit**, not squash/rebase. Do not automatically merge the PR.
+7. Commit the resolved merge. Verify both parents with `git log -1 --format=%P`.
+   Run `pnpm check:changed` before pushing to the sync branch. Preserve reviewer
+   commits and never force-push over them. Rerun the sync from the default branch
+   with the same release tag to create or refresh the draft. Record local checks
+   and remaining gaps in the PR. A maintainer must review and use **Create a
+   merge commit** to retain the upstream history.
 
 ## Audited fork delta
 
