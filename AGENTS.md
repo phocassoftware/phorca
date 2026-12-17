@@ -1,3 +1,5 @@
+Before resolving merge conflicts with upstream Orca, read and follow [MERGE-CONFLICTS.md](./MERGE-CONFLICTS.md).
+
 # Never steal focus
 
 - Run tests and agent-launched apps with `ORCA_BACKGROUND_LAUNCH=1`. Never show, focus or activate windows on the user's desktop; use CDP screenshots of hidden renderers.

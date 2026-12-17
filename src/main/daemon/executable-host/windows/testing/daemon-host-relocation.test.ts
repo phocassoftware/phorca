@@ -6,12 +6,13 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
 import os from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as Fs from 'node:fs'
 import type * as FsPromises from 'node:fs/promises'
@@ -161,6 +162,37 @@ afterEach(() => {
 })
 
 describe('materializeRelocatedDaemonHost', () => {
+  it('isolates differently named installs and keeps the packaged executable name and bytes', async () => {
+    const orcaHost = await materializeRelocatedDaemonHost()
+    expect(orcaHost).not.toBeNull()
+    const orcaRoot = getDaemonHostRootDir()
+    expect(dirname(orcaRoot)).toBe(join(localAppDataDir, 'Orca', 'daemon-host-profiles'))
+    expect(dirname(dirname(orcaHost!.execPath))).toBe(join(orcaRoot, hostApp.version))
+
+    renameSync(join(installDir, 'Orca.exe'), join(installDir, 'Phorca.exe'))
+    setProcessProp('execPath', join(installDir, 'Phorca.exe'))
+    const phorcaHost = await materializeRelocatedDaemonHost()
+    expect(phorcaHost).not.toBeNull()
+    const phorcaRoot = getDaemonHostRootDir()
+    expect(dirname(phorcaRoot)).toBe(join(localAppDataDir, 'Phorca', 'daemon-host-profiles'))
+    expect(dirname(dirname(phorcaHost!.execPath))).toBe(join(phorcaRoot, hostApp.version))
+    expect(basename(phorcaHost!.execPath)).toBe('Phorca.exe')
+    expect(readFileSync(phorcaHost!.execPath, 'utf8')).toBe('exe-bytes')
+    expect(existsSync(orcaHost!.execPath)).toBe(true)
+  })
+
+  it('uses the userData daemon-host directory when LOCALAPPDATA is missing', async () => {
+    delete process.env.LOCALAPPDATA
+
+    const result = await materializeRelocatedDaemonHost()
+
+    expect(result).not.toBeNull()
+    const root = join(userDataDir, 'daemon-host')
+    expect(getDaemonHostRootDir()).toBe(root)
+    expect(dirname(dirname(result!.execPath))).toBe(join(root, hostApp.version))
+    expect(basename(result!.execPath)).toBe('Orca.exe')
+  })
+
   it('reuses a cold copy fingerprinted from its own bytes instead of copying again', async () => {
     const cold = await materializeRelocatedDaemonHost()
     const warm = await materializeRelocatedDaemonHost()

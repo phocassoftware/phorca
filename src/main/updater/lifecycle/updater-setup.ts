@@ -160,7 +160,12 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     super.dismissAvailableUpdate()
   }
 
-  setupAutoUpdater(mainWindow: BrowserWindow | null, opts?: UpdaterSetupOptions): void {
+  setupAutoUpdater(
+    mainWindow: BrowserWindow | null,
+    opts?: UpdaterSetupOptions,
+    suppressDesktopUpdates = false
+  ): void {
+    this.suppressDesktopUpdates = suppressDesktopUpdates
     // Keep direct-window callers compatible; desktop composition supplies the lifecycle getter.
     this.getMainWindow = opts?.getMainWindow ?? (mainWindow ? () => mainWindow : this.getMainWindow)
     this.onBeforeQuitCleanup = opts?.onBeforeQuit ?? null
@@ -210,7 +215,9 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     }
     // Implicit quit install requires interactive mode and an explicit non-root/AppImage marker; serve requires handoff.
     this.implicitInstallOnQuit =
-      this.updateInstallMode === 'interactive' && getLinuxPackageType() === 'non-root'
+      !suppressDesktopUpdates &&
+      this.updateInstallMode === 'interactive' &&
+      getLinuxPackageType() === 'non-root'
     autoUpdater.autoInstallOnAppQuit = false
     this.applyTeamPolicyBeforeQuit()
     // MacUpdater ignores quitAndInstall arguments; only the surviving CLI supervisor may relaunch serve.
@@ -238,22 +245,25 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
     this.autoUpdaterInitialized = true
     autoUpdater.on('login', handleElectronUpdaterProxyLogin)
 
-    let previousPolicy = this.getTeamUpdatePolicy?.()
-    let previousScope = this.teamRestartOptions?.scope()
-    opts?.onTeamUpdatePolicyChanged?.(() => {
-      const next = this.getTeamUpdatePolicy?.()
-      const nextScope = this.teamRestartOptions?.scope()
-      const checkNeeded =
-        (managesUpdates(previousPolicy) || managesUpdates(next)) &&
-        (!sameTeamUpdatePolicy(previousPolicy, next) ||
-          !sameTeamUpdateRestartScope(previousScope, nextScope))
-      previousPolicy = next
-      previousScope = nextScope
-      if (!checkNeeded || this.invalidateTeamRestart()) {
-        return
-      }
-      this.applyTeamPolicyUpdateChange(next)
-    })
+    let previousPolicy = suppressDesktopUpdates ? undefined : this.getTeamUpdatePolicy?.()
+    // Keep release selection policy for explicit server checks without watching it for automatic updates.
+    if (!suppressDesktopUpdates) {
+      let previousScope = this.teamRestartOptions?.scope()
+      opts?.onTeamUpdatePolicyChanged?.(() => {
+        const next = this.getTeamUpdatePolicy?.()
+        const nextScope = this.teamRestartOptions?.scope()
+        const checkNeeded =
+          (managesUpdates(previousPolicy) || managesUpdates(next)) &&
+          (!sameTeamUpdatePolicy(previousPolicy, next) ||
+            !sameTeamUpdateRestartScope(previousScope, nextScope))
+        previousPolicy = next
+        previousScope = nextScope
+        if (!checkNeeded || this.invalidateTeamRestart()) {
+          return
+        }
+        this.applyTeamPolicyUpdateChange(next)
+      })
+    }
 
     registerAutoUpdaterHandlers({
       autoUpdater,
@@ -296,7 +306,8 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
       shouldAcceptDownloadedUpdate: (version, obsolete) =>
         this.shouldAcceptDownloadedUpdate(version, obsolete),
       watchMacStaging: (version) => this.watchMacStaging(version),
-      shouldDeferMacQuitForInstall: () => this.updateInstallMode === 'interactive',
+      shouldDeferMacQuitForInstall: () =>
+        this.updateInstallMode === 'interactive' && !this.suppressDesktopUpdates,
       recordCompletedUpdateCheck: () => this.recordCompletedUpdateCheck(),
       restoreReleaseUpdateSource: () => this.restoreReleaseUpdateSource(),
       sendCheckFailureStatus: (message, userInitiated, source, sourceError) =>
@@ -319,12 +330,13 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
         this.userInitiatedCheck = value
       }
     })
-
-    this.startAutomaticUpdateMonitors({
-      lastUpdateCheckAt: opts?.getLastUpdateCheckAt?.() ?? null,
-      forceImmediate: Boolean(
-        previousPolicy?.forceUpdates || requiredMinimumVersion(previousPolicy, app.getVersion())
-      )
-    })
+    if (!suppressDesktopUpdates) {
+      this.startAutomaticUpdateMonitors({
+        lastUpdateCheckAt: opts?.getLastUpdateCheckAt?.() ?? null,
+        forceImmediate: Boolean(
+          previousPolicy?.forceUpdates || requiredMinimumVersion(previousPolicy, app.getVersion())
+        )
+      })
+    }
   }
 }
