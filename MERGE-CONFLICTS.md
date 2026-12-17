@@ -37,7 +37,7 @@ See [.github/ORCA_SYNC.md](./.github/ORCA_SYNC.md) for the automated sync proced
    - `origin` is `phocassoftware/phorca`; `upstream` is `stablyai/orca`.
    - Fetch Phorca's default branch and record its immutable commit as
      `<PHORCA_WORKFLOW_SOURCE>`; the current default branch is `main`.
-   - Use the job summary's Phorca source as `<PHORCA_BEFORE>`. For a new draft
+   - Use the job summary's Phorca source as `<PHORCA_BEFORE>`. For a new PR
      this is the recorded default branch tip. Otherwise it is the pending sync
      branch tip. Stop and reassess if the branch has advanced.
    - Read `git show <PHORCA_BEFORE>:config/orca-upstream.json`. Verify the
@@ -59,7 +59,7 @@ See [.github/ORCA_SYNC.md](./.github/ORCA_SYNC.md) for the automated sync proced
 4. Continue any active merge without replacing staged work. For a new merge use
    a clean, disposable checkout of `codex/AI-101-orca-release-sync` at
    `<PHORCA_BEFORE>`. Create it there if the first sync stopped before opening
-   a draft. Run the job summary's `git merge-tree` command. Exit code 1 means a
+   a PR. Run the job summary's `git merge-tree` command. Exit code 1 means a
    conflict. Record the first output line as `<TREE>` and inspect every reported
    path. Stop on any other error.
 
@@ -107,7 +107,7 @@ See [.github/ORCA_SYNC.md](./.github/ORCA_SYNC.md) for the automated sync proced
 7. Commit the resolved merge. Verify both parents with `git log -1 --format=%P`.
    Run `pnpm check:changed` before pushing to the sync branch. Preserve reviewer
    commits and never force-push over them. Rerun the sync from the default branch
-   with the same release tag to create or refresh the draft. Record local checks
+   with the same release tag to create or refresh the PR. Record local checks
    and remaining gaps in the PR. A maintainer must review and use **Create a
    merge commit** to retain the upstream history.
 

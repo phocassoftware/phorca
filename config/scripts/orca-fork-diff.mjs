@@ -133,7 +133,7 @@ export async function forkReview(git, repo, base, previous, head, target) {
     `[${previous.tag} → ${target.tag}](https://github.com/stablyai/orca/compare/${previous.commit}..${target.commit}) · [All fork changes](${url}/compare/${target.commit}...${head})`,
     '',
     `Files differing from Orca · ${before.size} before, ${after.size} after (excluding workflows and the release record). Fork patches changed in Phorca · ${entries.length}.`,
-    'Excerpts show lines unique to the fork that changed from the base to this draft. Check the source links for context, deletions and large or binary patches.'
+    'Excerpts show lines unique to the fork that changed from the base to this PR. Check the source links for context, deletions and large or binary patches.'
   ]
   if (counts.size) {
     summary.push('', Array.from(counts, ([status, count]) => `${status} ${count}`).join(' · '))

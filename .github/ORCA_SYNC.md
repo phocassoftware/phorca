@@ -5,7 +5,7 @@ highest stable desktop release (`vX.Y.Z`) from `stablyai/orca` published at
 least 72 hours earlier. Drafts, prereleases and mobile versions are excluded.
 GitHub may delay scheduled runs.
 
-The workflow maintains one draft PR into Phorca's default branch (`main`) on
+The workflow maintains one open PR into Phorca's default branch (`main`) on
 `codex/AI-101-orca-release-sync`. It starts from Phorca and continues from the
 pending branch, including manual fixes. Maintainers review and merge the PR.
 
@@ -22,7 +22,7 @@ uses the recorded release as the explicit base for `git merge-tree`, then
 records the new release in the same commit. Its first parent is the previous
 Phorca tip and its second parent is the new Orca commit.
 
-## Reviewing a draft
+## Reviewing a sync PR
 
 The generated **Phorca review** section compares the fork against Orca at both
 ends of the PR. It links to the release comparison and the full fork diff.
@@ -31,9 +31,10 @@ changed in Phorca that also appear in the old or new fork patch. These excerpts
 cannot establish authorship. Use the links for context, binary files, deletions
 and large diffs. Keep review notes outside the `orca-sync` markers.
 
-Marking the PR **ready for review** pauses scheduled updates. Convert it back to
-a draft to resume. Manual runs can still update it. The action runs no AI and
-applies the same policy to Codex and Claude.
+New PRs open ready for review. Scheduled runs continue updating the open PR.
+Set `ORCA_SYNC_PAUSED=true` to hold it steady during review. Manual runs can
+still update it. The action runs no AI and applies the same policy to Codex
+and Claude.
 
 ## Single-workflow policy
 
@@ -129,7 +130,7 @@ conflicts still require manual resolution on the update branch.
   and tags are rejected. The release is chosen with the separate `tag` input.
 - Closing an unmerged sync PR pauses scheduled updates until a manual run
   reopens it. If its entire head commit landed through another PR, the next
-  release can start a fresh draft automatically.
+  release can open a new PR automatically.
 - A source conflict stops the run before a push or PR edit, even on the first
   sync. The job summary lists both releases, the Phorca commit, affected paths
   and reproduction commands. Follow [MERGE-CONFLICTS.md](../MERGE-CONFLICTS.md)
@@ -149,7 +150,7 @@ conflicts still require manual resolution on the update branch.
   created. Closing an unmerged PR still pauses scheduled updates; a manual run
   can resume it without waiting for an eligible release.
 
-Review the draft and run relevant local checks before merging. If `main` has
+Review the PR and run relevant local checks before merging. If `main` has
 advanced, check that it still merges cleanly. Required reviews still apply.
 Updates use force-with-lease so a concurrent human push cannot be overwritten.
 No automatic merge is performed.

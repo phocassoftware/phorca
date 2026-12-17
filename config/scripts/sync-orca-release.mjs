@@ -103,7 +103,7 @@ Maintainer review required; this workflow never merges a PR.
 ## Notes
 
 Set the repository variable ORCA_SYNC_PAUSED=true to pause scheduled updates.
-Mark this draft ready for review to pause scheduled changes. Closing an unmerged PR also pauses updates.
+Closing an unmerged PR also pauses scheduled updates.
 
 ## Checklist
 
@@ -172,9 +172,6 @@ export async function syncOrcaRelease({
   }
   const baseRef = `refs/remotes/origin/${base}`
   let pull = openPulls[0] ?? pulls[0]
-  if (!manual && pull?.state === 'open' && pull.draft === false) {
-    return `Updates paused while ${pull.html_url} is ready for review. Convert it to a draft to resume.`
-  }
   if (
     pull?.state === 'closed' &&
     !pull.merged_at &&
@@ -388,7 +385,7 @@ export async function syncOrcaRelease({
     base,
     title,
     body: description,
-    draft: true,
+    draft: false,
     maintainer_can_modify: true
   })
   return `Created ${created.data.html_url} for Orca ${release.tag_name}.`

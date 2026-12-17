@@ -28,7 +28,7 @@ describe('Orca sync with real Git repositories', () => {
     const f = fixture()
     expect(await f.sync()).toContain('Created')
     expect(f.github.rest.pulls.create).toHaveBeenCalledOnce()
-    expect(f.pulls[0]).toMatchObject({ base: 'main', head: ORCA_SYNC_BRANCH, draft: true })
+    expect(f.pulls[0]).toMatchObject({ base: 'main', head: ORCA_SYNC_BRANCH, draft: false })
     expect(f.remoteHead()).toBe(f.local(['rev-parse', 'HEAD']))
     expect(f.local(['rev-parse', 'HEAD:.github/workflows'])).toBe(
       f.local(['rev-parse', 'origin/main:.github/workflows'])
@@ -139,7 +139,7 @@ describe('Orca sync with real Git repositories', () => {
     )
   })
 
-  it('requires the recorded release to match the upstream tag before changing the draft', async () => {
+  it('requires the recorded release to match the upstream tag before changing the PR', async () => {
     const f = fixture()
     await f.sync()
     const before = f.remoteHead()
@@ -150,21 +150,7 @@ describe('Orca sync with real Git repositories', () => {
     expect(f.remoteHead()).toBe(before)
   })
 
-  it('freezes a ready PR until it returns to draft', async () => {
-    const f = fixture()
-    await f.sync()
-    const before = f.remoteHead()
-    f.pulls[0].draft = false
-    f.addRelease('v1.4.224', 'next')
-    f.setReleases([release('v1.4.224')])
-    await f.sync()
-    expect(f.remoteHead()).toBe(before)
-    f.pulls[0].draft = true
-    await f.sync()
-    expect(f.local(['show', 'HEAD:desktop.txt'])).toBe('next')
-  })
-
-  it('starts a new draft after the closed PR landed through another merge', async () => {
+  it('opens a new PR after the closed PR landed through another merge', async () => {
     const f = fixture()
     await f.sync()
     const old = f.pulls[0]
@@ -175,7 +161,7 @@ describe('Orca sync with real Git repositories', () => {
     f.setReleases([release('v1.4.224')])
     await f.sync()
     expect(old.state).toBe('closed')
-    expect(f.pulls[0]).toMatchObject({ state: 'open', draft: true, number: 2 })
+    expect(f.pulls[0]).toMatchObject({ state: 'open', draft: false, number: 2 })
   })
 
   it('preserves the remote branch and existing PR when an update conflicts with manual fixes', async () => {
