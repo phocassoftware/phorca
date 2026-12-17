@@ -187,9 +187,8 @@ describe('materializeRelocatedDaemonHost', () => {
     const result = await materializeRelocatedDaemonHost()
 
     expect(result).not.toBeNull()
-    const root = join(userDataDir, 'daemon-host')
-    expect(getDaemonHostRootDir()).toBe(root)
-    expect(dirname(dirname(result!.execPath))).toBe(join(root, hostApp.version))
+    expect(getDaemonHostRootDir()).toBe(join(userDataDir, 'daemon-host'))
+    expect(dirname(dirname(result!.execPath))).toBe(join(getDaemonHostRootDir(), hostApp.version))
     expect(basename(result!.execPath)).toBe('Orca.exe')
   })
 

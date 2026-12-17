@@ -6,7 +6,6 @@ import { updaterCodedMessage } from '../../../shared/updater/updater-failure-cop
 import type { ReleaseBuildListOptions } from '../releases/updater-release-build-cache'
 import {
   managesUpdates,
-  requiredMinimumVersion,
   sameTeamUpdatePolicy,
   type TeamUpdatePolicy
 } from '../releases/updater-release-policy'
@@ -330,13 +329,6 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
         this.userInitiatedCheck = value
       }
     })
-    if (!suppressDesktopUpdates) {
-      this.startAutomaticUpdateMonitors({
-        lastUpdateCheckAt: opts?.getLastUpdateCheckAt?.() ?? null,
-        forceImmediate: Boolean(
-          previousPolicy?.forceUpdates || requiredMinimumVersion(previousPolicy, app.getVersion())
-        )
-      })
-    }
+    this.startAutomaticUpdateMonitors(previousPolicy)
   }
 }
