@@ -28,7 +28,7 @@ describe('Orca sync with real Git repositories', () => {
     const f = fixture()
     expect(await f.sync()).toContain('Created')
     expect(f.github.rest.pulls.create).toHaveBeenCalledOnce()
-    expect(f.pulls[0]).toMatchObject({ base: 'main', head: ORCA_SYNC_BRANCH })
+    expect(f.pulls[0]).toMatchObject({ base: 'main', head: ORCA_SYNC_BRANCH, draft: false })
     expect(f.remoteHead()).toBe(f.local(['rev-parse', 'HEAD']))
     expect(f.local(['rev-parse', 'HEAD:.github/workflows'])).toBe(
       f.local(['rev-parse', 'origin/main:.github/workflows'])
@@ -89,6 +89,81 @@ describe('Orca sync with real Git repositories', () => {
     }
   )
 
+  it.each([true, false])(
+    'imports a divergent release without retaining release-only changes (merged: %s)',
+    async (merged) => {
+      const f = fixture()
+      await f.sync()
+      const first = f.remoteHead()
+      if (merged) {
+        f.local(['push', 'origin', 'HEAD:main'])
+        f.pulls[0].state = 'closed'
+        f.pulls[0].merged_at = '2026-10-12T00:00:00Z'
+      }
+      f.upstreamGit(['checkout', '-b', 'alternate', 'v1.4.197'])
+      f.addRelease('v1.4.224', 'alternate release')
+      f.setReleases([release('v1.4.224')])
+      await f.sync()
+      expect(f.local(['show', 'HEAD:desktop.txt'])).toBe('alternate release')
+      expect(f.local(['show', 'HEAD:phorca.txt'])).toBe('Codex and Claude customizations')
+      expect(f.local(['rev-parse', 'HEAD^1'])).toBe(first)
+      const upstream = f.upstreamGit(['rev-parse', 'v1.4.224'])
+      expect(f.local(['rev-parse', 'HEAD^2'])).toBe(upstream)
+      expect(JSON.parse(f.local(['show', 'HEAD:config/orca-upstream.json']))).toEqual({
+        tag: 'v1.4.224',
+        commit: upstream
+      })
+    }
+  )
+
+  it('isolates fork edits from upstream edits in the same file in the PR diff', async () => {
+    const f = fixture()
+    f.addRelease('v1.4.224', 'old\n\nOrca default')
+    f.setReleases([release('v1.4.224')])
+    await f.sync()
+    writeFileSync(join(f.checkout, 'desktop.txt'), 'old\n\nPhorca default\n')
+    f.local(['commit', '-am', 'Extend the desktop settings'])
+    f.local(['push', 'origin', 'HEAD:main'])
+    f.pulls[0].state = 'closed'
+    f.pulls[0].merged_at = '2026-10-12T00:00:00Z'
+    f.addRelease('v1.4.225', 'new\n\nOrca default')
+    f.setReleases([release('v1.4.225')])
+    await f.sync()
+    writeFileSync(join(f.checkout, 'desktop.txt'), 'new\n\nReviewed default\n')
+    f.local(['commit', '-am', 'Adjust the fork setting'])
+    f.local(['push', 'origin', ORCA_SYNC_BRANCH])
+    await f.sync()
+    expect(f.pulls[0].body).toContain(`/blob/${f.remoteHead()}/desktop.txt`)
+    expect(f.pulls[0].body.split('```diff\n')[1].split('\n```')[0]).toBe(
+      '-Phorca default\n+Reviewed default'
+    )
+  })
+
+  it('requires the recorded release to match the upstream tag before changing the PR', async () => {
+    const f = fixture()
+    await f.sync()
+    const before = f.remoteHead()
+    f.addRelease('v1.4.224', 'new release')
+    f.upstreamGit(['tag', '-f', 'v1.4.223'])
+    f.setReleases([release('v1.4.224')])
+    await expect(f.sync()).rejects.toThrow('config/orca-upstream.json')
+    expect(f.remoteHead()).toBe(before)
+  })
+
+  it('opens a new PR after the closed PR landed through another merge', async () => {
+    const f = fixture()
+    await f.sync()
+    const old = f.pulls[0]
+    old.state = 'closed'
+    old.head = { sha: f.remoteHead() }
+    f.local(['push', 'origin', 'HEAD:main'])
+    f.addRelease('v1.4.224', 'next')
+    f.setReleases([release('v1.4.224')])
+    await f.sync()
+    expect(old.state).toBe('closed')
+    expect(f.pulls[0]).toMatchObject({ state: 'open', draft: false, number: 2 })
+  })
+
   it('preserves the remote branch and existing PR when an update conflicts with manual fixes', async () => {
     const f = fixture()
     await f.sync()
@@ -136,10 +211,10 @@ describe('Orca sync with real Git repositories', () => {
       f.setReleases([release('v1.4.224')])
       expect(await f.sync()).toContain('Created')
       expect(f.pulls.filter((pull) => pull.state === 'open')).toHaveLength(1)
-      expect(f.local(['rev-parse', 'HEAD^'])).toBe(
+      expect(f.local(['rev-parse', 'HEAD^2'])).toBe(
         f.local(['rev-parse', 'refs/remotes/orca-sync/release'])
       )
-      expect((await f.git(['merge-base', '--is-ancestor', previous, 'HEAD'])).exitCode).toBe(1)
+      expect((await f.git(['merge-base', '--is-ancestor', previous, 'HEAD'])).exitCode).toBe(0)
     }
   )
 
@@ -276,11 +351,11 @@ describe('Orca sync with real Git repositories', () => {
     f.setReleases([release('v1.4.224')])
     const tree = f.local(['rev-parse', 'HEAD^{tree}'])
     const human = f.local(['commit-tree', tree, '-p', previous, '-m', 'Concurrent human fix'])
-    const git = async (args) => {
+    const git = async (args, input) => {
       if (args[0] === 'push') {
         f.local(['push', 'origin', `${human}:refs/heads/${ORCA_SYNC_BRANCH}`])
       }
-      return f.git(args)
+      return f.git(args, input)
     }
     await expect(f.sync({ git })).rejects.toThrow('git push failed')
     expect(f.remoteHead()).toBe(human)
@@ -293,7 +368,7 @@ describe('Orca sync with real Git repositories', () => {
     const previous = f.remoteHead()
     await f.sync()
     expect(f.local(['rev-parse', 'refs/remotes/orca-sync/previous'])).toBe(previous)
-    const rewritten = f.replaceRemote(`${previous}^{tree}`, `${previous}^`, 'Rewritten branch')
+    const rewritten = f.replaceRemote(`${previous}^{tree}`, `${previous}^2`, 'Rewritten branch')
     f.addRelease('v1.4.224', 'next')
     f.setReleases([release('v1.4.224')])
     expect(await f.sync()).toContain('the branch includes Orca v1.4.224')
@@ -374,6 +449,7 @@ describe('Orca sync with real Git repositories', () => {
       f.pulls[0].body += '\nReviewer note: keep the manual integration fix.\n'
       const title = f.pulls[0].title
       const body = f.pulls[0].body
+      const reviewed = f.remoteHead()
       const retiredTest = 'config/scripts/assert-github-release-is-draft.test.mjs'
       mkdirSync(join(f.checkout, 'config', 'scripts'), { recursive: true })
       writeFileSync(join(f.checkout, retiredTest), 'Test from an older sync policy\n')
@@ -397,8 +473,8 @@ describe('Orca sync with real Git repositories', () => {
       )
       expect(readFileSync(join(f.checkout, 'desktop.txt'), 'utf8')).toBe('new\n')
       expect(f.pulls[0].title).toBe(title)
-      expect(f.pulls[0].body).toBe(body)
       const refreshed = f.remoteHead()
+      expect(f.pulls[0].body).toBe(eligible ? body.replaceAll(reviewed, refreshed) : body)
       await f.sync()
       expect(f.remoteHead()).toBe(refreshed)
     }
@@ -454,8 +530,8 @@ describe('Orca sync with real Git repositories', () => {
       )
       expect(f.github.rest.pulls.create).toHaveBeenCalledTimes(merged ? 2 : 1)
       expect(f.pulls[0].title).toBe(title)
-      expect(f.pulls[0].body).toBe(body)
       const refreshed = f.remoteHead()
+      expect(f.pulls[0].body).toBe(merged ? body : body.replaceAll(previous, refreshed))
       await f.sync()
       expect(f.remoteHead()).toBe(refreshed)
 

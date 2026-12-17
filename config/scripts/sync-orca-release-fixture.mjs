@@ -29,11 +29,12 @@ export function fixture({ keepWorkflows = true } = {}) {
   const hooks = join(root, 'disabled-hooks')
   const globalConfig = join(root, 'empty-git-config')
   writeFileSync(globalConfig, '')
-  const command = (cwd, args) => {
+  const command = (cwd, args, input) => {
     const result = runProcessSync({
       program: 'git',
       args: ['-c', `core.hooksPath=${hooks}`, '-c', 'commit.gpgSign=false', ...args],
       cwd,
+      input,
       timeoutMs: 10_000,
       env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: globalConfig }
     })
@@ -70,6 +71,9 @@ export function fixture({ keepWorkflows = true } = {}) {
   checked(checkout, ['config', 'user.email', 'test@example.com'])
   checked(checkout, ['remote', 'set-url', 'origin', origin])
   writeFileSync(join(checkout, 'phorca.txt'), 'Codex and Claude customizations\n')
+  mkdirSync(join(checkout, 'config'))
+  const recorded = { tag: 'v1.4.197', commit: checked(upstream, ['rev-parse', 'v1.4.197']) }
+  writeFileSync(join(checkout, 'config', 'orca-upstream.json'), JSON.stringify(recorded))
   const phorcaWorkflows = join(checkout, '.github', 'workflows')
   if (keepWorkflows) {
     writeFileSync(join(phorcaWorkflows, 'ci.yml'), 'Phorca CI\n')
@@ -125,10 +129,11 @@ export function fixture({ keepWorkflows = true } = {}) {
     },
     paginate: vi.fn(async (endpoint) => (endpoint === github.rest.pulls.list ? pulls : releases))
   }
-  const git = vi.fn(async (args) =>
+  const git = vi.fn(async (args, input) =>
     command(
       checkout,
-      args.map((arg) => (arg === 'https://github.com/stablyai/orca.git' ? upstream : arg))
+      args.map((arg) => (arg === 'https://github.com/stablyai/orca.git' ? upstream : arg)),
+      input
     )
   )
   const sync = (options = {}) =>

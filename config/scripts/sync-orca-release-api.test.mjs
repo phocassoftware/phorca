@@ -176,7 +176,9 @@ describe('Orca release action', () => {
     f.setReleases([release('v1.4.223', 1)])
     vi.stubEnv('RUNNER_TEMP', f.checkout)
     vi.stubEnv('OVERRIDE_TAG', 'v1.4.223')
-    const exec = { getExecOutput: vi.fn(async (_program, args) => f.git(args.slice(4))) }
+    const exec = {
+      getExecOutput: vi.fn(async (_program, args, options) => f.git(args.slice(4), options.input))
+    }
     const summary = { addRaw: vi.fn().mockReturnThis(), write: vi.fn() }
     const core = { info: vi.fn(), summary }
     const context = {

@@ -6,7 +6,7 @@ export async function runOrcaReleaseAction({ github, context, core, exec }) {
   if (context.ref !== `refs/heads/${base}`) {
     throw new Error('Orca sync must run from the default branch.')
   }
-  const git = (args) =>
+  const git = (args, input) =>
     exec.getExecOutput(
       'git',
       [
@@ -16,16 +16,25 @@ export async function runOrcaReleaseAction({ github, context, core, exec }) {
         'commit.gpgSign=false',
         ...args
       ],
-      { ignoreReturnCode: true, silent: true }
+      { ignoreReturnCode: true, silent: true, input: input && Buffer.from(input) }
     )
-  const result = await syncOrcaRelease({
-    github,
-    git,
-    repo: context.repo,
-    base,
-    manual: context.eventName === 'workflow_dispatch',
-    overrideTag: process.env.OVERRIDE_TAG
-  })
-  core.info(result)
-  await core.summary.addRaw(result).write()
+  try {
+    const result = await syncOrcaRelease({
+      github,
+      git,
+      repo: context.repo,
+      base,
+      manual: context.eventName === 'workflow_dispatch',
+      overrideTag: process.env.OVERRIDE_TAG
+    })
+    core.info(result)
+    await core.summary.addRaw(result).write()
+  } catch (error) {
+    const message = error.message
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+    await core.summary.addRaw(`## Orca sync failed\n\n<pre>${message}</pre>`).write()
+    throw error
+  }
 }

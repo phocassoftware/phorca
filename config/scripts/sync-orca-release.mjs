@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs'
+import { fetchRelease, mergeRelease, readRelease, RELEASE_RECORD } from './orca-release-merge.mjs'
+import { forkReview } from './orca-fork-diff.mjs'
 import { mergeMarkedBlock } from '../../.github/scripts/pr-test-loc-table.mjs'
 import { compareDesktopVersions } from './release/publication/create-draft-release.mjs'
 import {
@@ -8,9 +10,6 @@ import {
 
 export const ORCA_SYNC_BRANCH = 'codex/AI-101-orca-release-sync'
 const UPSTREAM = { owner: 'stablyai', repo: 'orca' }
-const UPSTREAM_URL = 'https://github.com/stablyai/orca.git'
-const RELEASE_REF = 'refs/remotes/orca-sync/release'
-const DESCRIBED_REF = 'refs/remotes/orca-sync/described'
 const MINIMUM_AGE_MS = 72 * 60 * 60 * 1000
 const BODY_START = '<!-- orca-sync:start -->'
 const BODY_END = '<!-- orca-sync:end -->'
@@ -51,18 +50,20 @@ export function selectOrcaRelease(releases, { now = Date.now(), overrideTag = ''
   })
 }
 
-function releaseDescription(release, overrideTag) {
+function releaseDescription(release, overrideTag, review) {
   const link = `https://github.com/stablyai/orca/releases/tag/${release.tag_name}`
   return `${BODY_START}
 ## ELI5
 
-Bring Phorca up to [Orca ${release.tag_name}](${link}), keeping Phorca's changes when merged.
+Bring Phorca up to [Orca ${release.tag_name}](${link}), retaining Phorca's changes.
 
 ## What Changed
 
 The update branch now includes this Orca release, published ${release.published_at}.
 ${overrideTag ? 'A maintainer selected this release manually, bypassing the 72-hour wait.' : 'This is the highest stable desktop version published at least 72 hours before the check.'}
 Phorca's workflow files are retained. Review [Orca's workflow changes](https://github.com/stablyai/orca/tree/${release.tag_name}/.github/workflows) manually.
+
+${review}
 
 ## Why
 
@@ -102,7 +103,7 @@ Maintainer review required; this workflow never merges a PR.
 ## Notes
 
 Set the repository variable ORCA_SYNC_PAUSED=true to pause scheduled updates.
-Closing this PR also pauses updates until a manual workflow run.
+Closing an unmerged PR also pauses scheduled updates.
 
 ## Checklist
 
@@ -128,8 +129,8 @@ export async function syncOrcaRelease({
   now = Date.now()
 }) {
   validateOverrideTag(overrideTag)
-  const runGit = async (args, allowedCodes = [0]) => {
-    const result = await git(args)
+  const runGit = async (args, allowedCodes = [0], input) => {
+    const result = await git(args, input)
     if (!allowedCodes.includes(result.exitCode)) {
       throw new Error(
         `git ${args[0]} failed (${result.exitCode}): ${result.stderr || result.stdout}`
@@ -169,7 +170,18 @@ export async function syncOrcaRelease({
   if (openPulls.length > 1) {
     throw new Error('More than one Orca sync PR is open; close the duplicates.')
   }
-  const pull = openPulls[0] ?? pulls[0]
+  const baseRef = `refs/remotes/origin/${base}`
+  let pull = openPulls[0] ?? pulls[0]
+  if (
+    pull?.state === 'closed' &&
+    !pull.merged_at &&
+    pull.head?.sha &&
+    (await runGit(['merge-base', '--is-ancestor', pull.head.sha, baseRef], [0, 1, 128]))
+      .exitCode === 0
+  ) {
+    // The release may have landed through a replacement PR.
+    pull = null
+  }
   if (!manual && pull?.state === 'closed' && !pull.merged_at) {
     return `Updates paused because ${pull.html_url} was closed without merging. Run manually to resume.`
   }
@@ -191,7 +203,7 @@ export async function syncOrcaRelease({
   } else {
     releases = await github.paginate(github.rest.repos.listReleases, { ...UPSTREAM, per_page: 100 })
   }
-  const release = selectOrcaRelease(releases, { now, overrideTag })
+  let release = selectOrcaRelease(releases, { now, overrideTag })
   if (!release && (!pull || pull.merged_at)) {
     return 'No stable desktop Orca release is at least 72 hours old.'
   }
@@ -217,19 +229,7 @@ export async function syncOrcaRelease({
   if ((await runGit(['status', '--porcelain'])).stdout.trim()) {
     throw new Error('Orca sync requires a clean, disposable workflow checkout.')
   }
-  let releaseSha = ''
-  if (release) {
-    await runGit([
-      'fetch',
-      '--no-tags',
-      UPSTREAM_URL,
-      `+refs/tags/${release.tag_name}:${RELEASE_REF}`
-    ])
-    releaseSha = (await runGit(['rev-parse', `${RELEASE_REF}^{commit}`])).stdout.trim()
-  }
-  const baseRef = `refs/remotes/origin/${base}`
-  const alreadyInBase = Boolean(release) && (await ancestor(releaseSha, baseRef))
-
+  const releaseSha = release ? await fetchRelease(runGit, release.tag_name, 'release') : ''
   const remoteRef = `refs/heads/${ORCA_SYNC_BRANCH}`
   const remote = await runGit(['ls-remote', '--exit-code', '--heads', 'origin', remoteRef], [0, 2])
   const expectedHead = remote.stdout.trim().split(/\s+/)[0] ?? ''
@@ -241,9 +241,6 @@ export async function syncOrcaRelease({
   }
   if (!release && !preserveBranch) {
     return 'No stable desktop Orca release is at least 72 hours old.'
-  }
-  if (alreadyInBase && !preserveBranch) {
-    return `Phorca already includes Orca ${release.tag_name}.`
   }
   if (keepNewerRelease && !preserveBranch) {
     throw new Error(
@@ -258,14 +255,16 @@ export async function syncOrcaRelease({
     const workflowCommit = await runGit([
       'log',
       '-1',
+      '--first-parent',
       '--format=%s',
-      expectedHead,
+      `${baseRef}..${expectedHead}`,
       '--',
       '.github/workflows'
     ])
     // Only the sync's own workflow snapshots can be replaced while a PR is under review.
     if (
       workflowDiff.exitCode !== 0 &&
+      workflowCommit.stdout.trim() &&
       !/^AI-101 (Keep Phorca workflow files during Orca sync|Merge Orca \S+; keep Phorca workflows)$/.test(
         workflowCommit.stdout.trim()
       )
@@ -273,52 +272,64 @@ export async function syncOrcaRelease({
       return 'Updates paused to preserve reviewed workflow changes on the update branch. Merge the PR before syncing again.'
     }
   }
-  if (keepNewerRelease) {
-    // Why: the PR metadata alone cannot prove a force-pushed branch still carries that release.
-    await runGit([
-      'fetch',
-      '--no-tags',
-      UPSTREAM_URL,
-      `+refs/tags/${describedTag}:${DESCRIBED_REF}`
-    ])
-    if (!(await ancestor(`${DESCRIBED_REF}^{commit}`, expectedHead))) {
-      throw new Error(
-        `The update branch no longer contains the PR's Orca ${describedTag}. Run manually with tag ${describedTag} to restore it.`
-      )
-    }
+  const baseSha = (await runGit(['rev-parse', baseRef])).stdout.trim()
+  const source = preserveBranch ? expectedHead : baseSha
+  const previous = await readRelease(runGit, baseSha)
+  const current = preserveBranch ? await readRelease(runGit, source) : previous
+  const version = parseDesktopStableTag(current.tag)
+  if (compareDesktopVersions(version, parseDesktopStableTag(previous.tag)) < 0) {
+    throw new Error(
+      'The pending branch is behind the release on the default branch. Reconcile it before syncing.'
+    )
   }
+  if (keepNewerRelease && compareDesktopVersions(version, describedVersion) < 0) {
+    throw new Error(
+      `The update branch no longer contains the PR's Orca ${describedTag}. Run manually with tag ${describedTag} to restore it.`
+    )
+  }
+  const order = release
+    ? compareDesktopVersions(parseDesktopStableTag(release.tag_name), version)
+    : 0
+  if (!preserveBranch && (order <= 0 || (await ancestor(releaseSha, baseRef)))) {
+    return `Phorca already includes Orca ${current.tag}.`
+  }
+  const changed = order > 0
+  const target = changed ? { tag: release.tag_name, commit: releaseSha } : current
+  const tree = changed
+    ? await mergeRelease(runGit, source, current, target, RETIRED_TESTS, pull)
+    : null
 
   await runGit(['config', 'user.name', 'github-actions[bot]'])
   await runGit(['config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com'])
-  let changed = Boolean(release)
-  if (preserveBranch) {
-    await runGit(['checkout', '-B', ORCA_SYNC_BRANCH, expectedHead])
-    changed = Boolean(release) && !keepNewerRelease && !(await ancestor(releaseSha, 'HEAD'))
-    if (changed) {
-      await runGit(['merge', '--no-commit', '--no-ff', releaseSha], [0, 1])
-      await restorePhorcaPolicy(baseRef)
-      const conflicts = (await runGit(['diff', '--name-only', '--diff-filter=U'])).stdout.trim()
-      if (conflicts) {
-        await runGit(['merge', '--abort'])
-        throw new Error(
-          `Orca ${release.tag_name} conflicts with the update branch. Resolve manually; the remote branch was preserved.\n${conflicts}`
-        )
-      }
-      await runGit(['rev-parse', '--verify', 'MERGE_HEAD'])
-      await runGit(['commit', '-m', `AI-101 Merge Orca ${release.tag_name}; keep Phorca workflows`])
-    }
-  } else {
-    // Starting at the upstream tag exposes conflicts in the PR without discarding fork changes.
-    await runGit(['checkout', '-B', ORCA_SYNC_BRANCH, releaseSha])
+  await runGit(['checkout', '-B', ORCA_SYNC_BRANCH, source])
+  if (changed) {
+    await runGit(['restore', `--source=${tree}`, '--staged', '--worktree', '--', '.'])
+    const record = `${JSON.stringify(target, null, 2)}\n`
+    const blob = (await runGit(['hash-object', '-w', '--stdin'], [0], record)).stdout.trim()
+    await runGit(['update-index', '--add', '--cacheinfo', '100644', blob, RELEASE_RECORD])
+    await runGit(['restore', '--worktree', '--', RELEASE_RECORD])
   }
-
   await restorePhorcaPolicy(baseRef)
-  const policyChanges = (await runGit(['diff', '--cached', '--quiet'], [0, 1])).exitCode !== 0
-  if (policyChanges) {
+  const policyChanges =
+    !changed && (await runGit(['diff', '--cached', '--quiet'], [0, 1])).exitCode !== 0
+  if (changed) {
+    // merge-tree computes the content only. Keep both real parents for future syncs.
+    const snapshot = (await runGit(['write-tree'])).stdout.trim()
+    const commit = await runGit([
+      'commit-tree',
+      snapshot,
+      '-p',
+      source,
+      '-p',
+      target.commit,
+      '-m',
+      `AI-101 Merge Orca ${target.tag}; keep Phorca workflows`
+    ])
+    await runGit(['checkout', '-B', ORCA_SYNC_BRANCH, commit.stdout.trim()])
+  } else if (policyChanges) {
     await runGit(['commit', '-m', 'AI-101 Keep Phorca workflow files during Orca sync'])
   }
   if (changed || policyChanges) {
-    // GITHUB_TOKEN cannot push a tip whose workflow files differ from Phorca's default branch.
     await runGit(['diff', '--quiet', baseRef, 'HEAD', '--', '.github/workflows'])
     await runGit([
       'push',
@@ -328,12 +339,25 @@ export async function syncOrcaRelease({
     ])
   }
 
-  const description = release ? releaseDescription(release, overrideTag) : pull.body
+  // The branch record also survives a push followed by a failed metadata update.
+  const keepDescription = keepNewerRelease && describedTag === current.tag
+  if (release && order < 0 && !keepDescription) {
+    const recorded = await github.rest.repos.getReleaseByTag({ ...UPSTREAM, tag: current.tag })
+    overrideTag = current.tag
+    release = selectOrcaRelease([recorded.data], { overrideTag })
+  }
+  let description = pull?.body
+  if (release && !keepDescription) {
+    const forkBase = (await runGit(['merge-base', baseSha, source])).stdout.trim()
+    const head = (await runGit(['rev-parse', 'HEAD'])).stdout.trim()
+    const review = await forkReview(runGit, repo, forkBase, previous, head, target)
+    description = releaseDescription(release, overrideTag, review)
+  }
   const title = release ? `AI-101 Update Phorca to Orca ${release.tag_name}` : pull.title
   if (pull && !pull.merged_at) {
-    const desiredTitle = keepNewerRelease ? pull.title : title
+    const desiredTitle = keepDescription ? pull.title : title
     const desiredBody =
-      !release || keepNewerRelease ? pull.body : updatedDescription(pull.body, description)
+      !release || keepDescription ? pull.body : updatedDescription(pull.body, description)
     const needsUpdate =
       pull.state === 'closed' ||
       (pull.base?.ref ?? base) !== base ||
@@ -353,7 +377,7 @@ export async function syncOrcaRelease({
     if (!release) {
       return `${outcome} ${pull.html_url}; no eligible Orca release, Phorca's workflow and retired-test policy is current.`
     }
-    return `${outcome} ${pull.html_url}; the branch includes Orca ${keepNewerRelease ? describedTag : release.tag_name}.`
+    return `${outcome} ${pull.html_url}; the branch includes Orca ${keepDescription ? describedTag : release.tag_name}.`
   }
   const created = await github.rest.pulls.create({
     ...repo,
@@ -361,6 +385,7 @@ export async function syncOrcaRelease({
     base,
     title,
     body: description,
+    draft: false,
     maintainer_can_modify: true
   })
   return `Created ${created.data.html_url} for Orca ${release.tag_name}.`
