@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { fetchRelease, mergeRelease, readRelease, RELEASE_RECORD } from './orca-release-merge.mjs'
+import { forkReview } from './orca-fork-diff.mjs'
 import { mergeMarkedBlock } from '../../.github/scripts/pr-test-loc-table.mjs'
 import { compareDesktopVersions } from './release/publication/create-draft-release.mjs'
 import {
@@ -49,7 +50,7 @@ export function selectOrcaRelease(releases, { now = Date.now(), overrideTag = ''
   })
 }
 
-function releaseDescription(release, overrideTag) {
+function releaseDescription(release, overrideTag, review) {
   const link = `https://github.com/stablyai/orca/releases/tag/${release.tag_name}`
   return `${BODY_START}
 ## ELI5
@@ -61,6 +62,8 @@ Bring Phorca up to [Orca ${release.tag_name}](${link}), retaining Phorca's chang
 The update branch now includes this Orca release, published ${release.published_at}.
 ${overrideTag ? 'A maintainer selected this release manually, bypassing the 72-hour wait.' : 'This is the highest stable desktop version published at least 72 hours before the check.'}
 Phorca's workflow files are retained. Review [Orca's workflow changes](https://github.com/stablyai/orca/tree/${release.tag_name}/.github/workflows) manually.
+
+${review}
 
 ## Why
 
@@ -346,7 +349,13 @@ export async function syncOrcaRelease({
     overrideTag = current.tag
     release = selectOrcaRelease([recorded.data], { overrideTag })
   }
-  const description = release ? releaseDescription(release, overrideTag) : pull.body
+  let description = pull?.body
+  if (release && !keepDescription) {
+    const forkBase = (await runGit(['merge-base', baseSha, source])).stdout.trim()
+    const head = (await runGit(['rev-parse', 'HEAD'])).stdout.trim()
+    const review = await forkReview(runGit, repo, forkBase, previous, head, target)
+    description = releaseDescription(release, overrideTag, review)
+  }
   const title = release ? `AI-101 Update Phorca to Orca ${release.tag_name}` : pull.title
   if (pull && !pull.merged_at) {
     const desiredTitle = keepDescription ? pull.title : title

@@ -24,6 +24,13 @@ Phorca tip and its second parent is the new Orca commit.
 
 ## Reviewing a draft
 
+The generated **Phorca review** section compares the fork against Orca at both
+ends of the PR. It links to the release comparison and the full fork diff.
+Counts exclude workflows and the release record. Expand a file to see lines
+changed in Phorca that also appear in the old or new fork patch. These excerpts
+cannot establish authorship. Use the links for context, binary files, deletions
+and large diffs. Keep review notes outside the `orca-sync` markers.
+
 Marking the PR **ready for review** pauses scheduled updates. Convert it back to
 a draft to resume. Manual runs can still update it. The action runs no AI and
 applies the same policy to Codex and Claude.

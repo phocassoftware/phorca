@@ -116,6 +116,29 @@ describe('Orca sync with real Git repositories', () => {
     }
   )
 
+  it('isolates fork edits from upstream edits in the same file in the PR diff', async () => {
+    const f = fixture()
+    f.addRelease('v1.4.224', 'old\n\nOrca default')
+    f.setReleases([release('v1.4.224')])
+    await f.sync()
+    writeFileSync(join(f.checkout, 'desktop.txt'), 'old\n\nPhorca default\n')
+    f.local(['commit', '-am', 'Extend the desktop settings'])
+    f.local(['push', 'origin', 'HEAD:main'])
+    f.pulls[0].state = 'closed'
+    f.pulls[0].merged_at = '2026-10-12T00:00:00Z'
+    f.addRelease('v1.4.225', 'new\n\nOrca default')
+    f.setReleases([release('v1.4.225')])
+    await f.sync()
+    writeFileSync(join(f.checkout, 'desktop.txt'), 'new\n\nReviewed default\n')
+    f.local(['commit', '-am', 'Adjust the fork setting'])
+    f.local(['push', 'origin', ORCA_SYNC_BRANCH])
+    await f.sync()
+    expect(f.pulls[0].body).toContain(`/blob/${f.remoteHead()}/desktop.txt`)
+    expect(f.pulls[0].body.split('```diff\n')[1].split('\n```')[0]).toBe(
+      '-Phorca default\n+Reviewed default'
+    )
+  })
+
   it('requires the recorded release to match the upstream tag before changing the draft', async () => {
     const f = fixture()
     await f.sync()
@@ -440,6 +463,7 @@ describe('Orca sync with real Git repositories', () => {
       f.pulls[0].body += '\nReviewer note: keep the manual integration fix.\n'
       const title = f.pulls[0].title
       const body = f.pulls[0].body
+      const reviewed = f.remoteHead()
       const retiredTest = 'config/scripts/assert-github-release-is-draft.test.mjs'
       mkdirSync(join(f.checkout, 'config', 'scripts'), { recursive: true })
       writeFileSync(join(f.checkout, retiredTest), 'Test from an older sync policy\n')
@@ -463,8 +487,8 @@ describe('Orca sync with real Git repositories', () => {
       )
       expect(readFileSync(join(f.checkout, 'desktop.txt'), 'utf8')).toBe('new\n')
       expect(f.pulls[0].title).toBe(title)
-      expect(f.pulls[0].body).toBe(body)
       const refreshed = f.remoteHead()
+      expect(f.pulls[0].body).toBe(eligible ? body.replaceAll(reviewed, refreshed) : body)
       await f.sync()
       expect(f.remoteHead()).toBe(refreshed)
     }
@@ -520,8 +544,8 @@ describe('Orca sync with real Git repositories', () => {
       )
       expect(f.github.rest.pulls.create).toHaveBeenCalledTimes(merged ? 2 : 1)
       expect(f.pulls[0].title).toBe(title)
-      expect(f.pulls[0].body).toBe(body)
       const refreshed = f.remoteHead()
+      expect(f.pulls[0].body).toBe(merged ? body : body.replaceAll(previous, refreshed))
       await f.sync()
       expect(f.remoteHead()).toBe(refreshed)
 
