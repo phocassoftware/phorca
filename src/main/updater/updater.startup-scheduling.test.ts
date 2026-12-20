@@ -1,9 +1,11 @@
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { applyProxyToElectronUpdaterSession } from './lifecycle/electron-updater-proxy-session'
 import { beginMacUpdateDownload } from './mac-install/updater-mac-install'
 import type * as NudgeCampaign from './nudges/nudge-campaign'
 import type * as PrereleaseFeed from './releases/updater-prerelease-feed'
 import type { TeamUpdatePolicy } from './releases/updater-release-policy'
 import * as updaterSlot from './updater-service-slot'
+import { isWindowsBridgeOneHopEnabled } from './windows-bridge-onehop/config'
 
 const {
   appMock,
@@ -36,6 +38,12 @@ vi.mock('electron', () => ({
   app: appMock,
   autoUpdater: nativeUpdaterMock,
   powerMonitor: powerMonitorMock,
+  session: {
+    fromPartition: () => ({
+      webRequest: { onBeforeRequest: vi.fn() },
+      setProxy: vi.fn().mockResolvedValue(undefined)
+    })
+  },
   shell: { openExternal: openExternalMock }
 }))
 vi.mock('./electron-updater-loader', () => ({ loadElectronAutoUpdater: () => autoUpdaterMock }))
@@ -95,9 +103,13 @@ it('keeps managed desktop updates manual without disabling explicit server updat
     vi.unstubAllGlobals()
   })
 
+  expect(isWindowsBridgeOneHopEnabled({})).toBe(false)
+  expect(isWindowsBridgeOneHopEnabled({ ORCA_WINDOWS_BRIDGE_ONEHOP: '1' })).toBe(false)
+
   // The service reads the build flag when imported, so load it after stubbing.
   const service = await import('./updater-service')
   Object.defineProperty(process, 'platform', { value: 'darwin' })
+  await applyProxyToElectronUpdaterSession({})
   const teamPolicy: TeamUpdatePolicy = { orgIds: ['team'], minimumVersion: '1.0.61' }
   const subscribeToTeamPolicy = vi.fn()
   service.setupAutoUpdater(null, {

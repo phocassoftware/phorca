@@ -76,6 +76,10 @@ Fill in every section of [`.github/pull_request_template.md`](https://github.com
 
 Version bumps, tags, and releases are maintainer-managed in Phorca. See [Sync Orca release](ORCA_SYNC.md).
 
+### Community PRs
+
+We genuinely appreciate every contribution and will always credit you (with co-authorship where appropriate and a link back to your PR)—even when we don't merge your PR directly. To keep AI-assisted shipping fast, maintainers often take your idea or fix and adapt or re-implement it in a fresh PR rather than going back and forth on the original PR first.
+
 ## Getting Help
 
 Ask questions on [Discord](https://discord.gg/fzjDKHxv8Q), or open an [issue](https://github.com/stablyai/orca/issues/new/choose) for bugs and feature requests.
