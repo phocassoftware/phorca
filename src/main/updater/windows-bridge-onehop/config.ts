@@ -56,6 +56,10 @@ export function isWindowsBridgeOneHopEnabled(
   env: Readonly<Record<string, string | undefined>> = process.env,
   defaultEnabled: boolean = WINDOWS_BRIDGE_ONEHOP_ENABLED
 ): boolean {
+  // The signing bridge installs upstream Orca before the managed updater starts.
+  if (typeof PHORCA_MANAGED_BUILD !== 'undefined' && PHORCA_MANAGED_BUILD) {
+    return false
+  }
   const raw = env[WINDOWS_BRIDGE_ONEHOP_ENV]?.trim().toLowerCase()
   if (raw === '0' || raw === 'false') {
     return false
